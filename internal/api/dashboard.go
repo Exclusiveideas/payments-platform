@@ -1,0 +1,77 @@
+package api
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"payments-platform/internal/dashboard"
+	"payments-platform/internal/merchants"
+	"payments-platform/internal/payments"
+)
+
+const sessionCookie = "session"
+
+func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		APIKey string `json:"api_key"`
+	}
+	if !s.read(w, r, &body, "api_key") {
+		return
+	}
+	token, err := merchants.SignIn(r.Context(), s.Pool, strings.TrimSpace(body.APIKey))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.setSession(w, token, 12*time.Hour)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		if err := merchants.SignOut(r.Context(), s.Pool, c.Value); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	s.setSession(w, "", -1)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) setSession(w http.ResponseWriter, token string, lasts time.Duration) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: token, Path: "/v1", MaxAge: int(lasts.Seconds()),
+		HttpOnly: true,                    // scripts on the page can't read it
+		SameSite: http.SameSiteStrictMode, // other sites can't use it
+		Secure:   strings.HasPrefix(s.PublicURL, "https://"),
+	})
+}
+
+func (s *Server) getSummary(w http.ResponseWriter, r *http.Request, merchantID int64) {
+	summary, err := dashboard.GetSummary(r.Context(), s.Pool, merchantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.send(w, http.StatusOK, summary)
+}
+
+func (s *Server) listPayments(w http.ResponseWriter, r *http.Request, merchantID int64) {
+	q := r.URL.Query()
+	list, err := dashboard.List(r.Context(), s.Pool, merchantID, payments.Status(q.Get("status")), q.Get("before"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.send(w, http.StatusOK, map[string]any{"payments": list, "more": len(list) == dashboard.PageSize})
+}
+
+func (s *Server) getPaymentDetail(w http.ResponseWriter, r *http.Request, merchantID int64) {
+	d, err := dashboard.Get(r.Context(), s.Pool, merchantID, r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.send(w, http.StatusOK, d)
+}

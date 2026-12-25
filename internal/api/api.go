@@ -37,6 +37,11 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("POST /v1/payments", s.withShop(s.createPayment))
+	mux.HandleFunc("GET /v1/payments", s.withShop(s.listPayments))
+	mux.HandleFunc("GET /v1/payments/{id}/detail", s.withShop(s.getPaymentDetail))
+	mux.HandleFunc("GET /v1/summary", s.withShop(s.getSummary))
+	mux.HandleFunc("POST /v1/session", s.signIn)
+	mux.HandleFunc("DELETE /v1/session", s.signOut)
 	mux.HandleFunc("GET /v1/payments/{id}", s.withShop(s.getPayment))
 	mux.HandleFunc("GET /v1/balance", s.withShop(s.getBalance))
 	mux.HandleFunc("PUT /v1/webhook", s.withShop(s.setWebhook))
@@ -46,21 +51,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /public/checkouts/{id}", s.getCheckout)
 	mux.HandleFunc("POST /public/checkouts/{id}/pay", s.payCheckout)
 	mux.Handle("GET /pay/{id}", s.Pages)
+	mux.Handle("GET /dashboard", s.Pages)
 	mux.Handle("GET /assets/", s.Pages)
-	return mux
+	// Browsers send cookies along with requests that other sites start. This
+	// refuses any such request that could change something.
+	return http.NewCrossOriginProtection().Handler(mux)
 }
 
 type shopHandler func(w http.ResponseWriter, r *http.Request, merchantID int64)
 
-// withShop checks the API key and passes on which shop is calling.
+// withShop works out which shop is calling and passes it on. A shop's server
+// sends its API key. The dashboard sends the cookie it got from signing in.
 func (s *Server) withShop(next shopHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok {
-			s.fail(w, r, merchants.ErrBadKey)
-			return
+		id, err := int64(0), merchants.ErrBadKey
+		if key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+			id, err = merchants.ByAPIKey(r.Context(), s.Pool, key)
+		} else if c, noCookie := r.Cookie(sessionCookie); noCookie == nil {
+			id, err = merchants.BySession(r.Context(), s.Pool, c.Value)
 		}
-		id, err := merchants.ByAPIKey(r.Context(), s.Pool, key)
 		if err != nil {
 			s.fail(w, r, err)
 			return

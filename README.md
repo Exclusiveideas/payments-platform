@@ -48,6 +48,9 @@ curl localhost:8080/v1/checkouts \
 A declined card can be replaced, but an order can't be paid twice, even from two
 tabs at once. The database enforces it. A checkout lasts 24 hours.
 
+Shop owners can do this without any code. Open `localhost:8080/dashboard` and sign
+in with the API key to see payments, follow each one, and make payment links.
+
 To hear about payments, give us an address on your shop's server. Start the app
 with `ALLOW_LOCAL_URLS=yes` to use one on your own computer:
 
@@ -86,7 +89,8 @@ about every payment.
 | `internal/ledger` | The books, and the only code that records money |
 | `internal/jobs` | The to-do list |
 | `internal/checkout` | One order on our payment page |
-| `web` | The payment page, in TypeScript and React |
+| `internal/dashboard` | What a shop owner sees about their payments |
+| `web` | The payment page and the dashboard, in TypeScript and React |
 | `internal/notify` | Tells shops what happened, and keeps trying |
 | `internal/bank` | How we talk to a bank |
 | `internal/api` | The web API |
