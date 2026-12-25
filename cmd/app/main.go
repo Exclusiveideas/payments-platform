@@ -24,6 +24,7 @@ import (
 
 	"payments-platform/internal/api"
 	"payments-platform/internal/bank"
+	"payments-platform/internal/crashlab"
 	"payments-platform/internal/db"
 	"payments-platform/internal/jobs"
 	"payments-platform/internal/ledger"
@@ -100,9 +101,18 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 		{Kind: jobs.ChargePayment, Do: charger.Do, Pool: pool, Log: log, BorrowFor: borrowFor, IdleWait: 100 * time.Millisecond},
 		{Kind: jobs.NotifyShop, Do: notifier.Do, Pool: pool, Log: log, BorrowFor: borrowFor, IdleWait: 200 * time.Millisecond},
 	}
+	var crash *crashlab.Show
+	if env("CRASH_PAGE", "no") == "yes" {
+		self, err := os.Executable() // the page crashes other copies of this same program
+		if err != nil {
+			return err
+		}
+		crash = crashlab.NewShow(self, log)
+		defer crash.Close()
+	}
 	srv := &http.Server{
 		Addr: env("ADDR", "127.0.0.1:8080"),
-		Handler: (&api.Server{Pool: pool, Log: log, Pages: web.Handler(), AllowLocalURLs: allowLocal,
+		Handler: (&api.Server{Pool: pool, Log: log, Pages: web.Handler(), AllowLocalURLs: allowLocal, Crash: crash,
 			PublicURL: strings.TrimRight(env("PUBLIC_URL", "http://localhost:8080"), "/")}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

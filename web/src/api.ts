@@ -94,3 +94,28 @@ export type NewLink = { amount: Kobo; description: string; return_url: string }
 /** Send the same key again after a lost reply, and you get the same link back. */
 export const createLink = (link: NewLink, key: string) =>
   call<{ id: string; url: string }>('/v1/checkouts', { method: 'POST', body: link, key })
+
+// The "crash it" page
+
+export type CrashState = {
+  run: number
+  phase: 'idle' | 'starting' | 'running' | 'finished' | 'failed'
+  /** One letter per order: . not saved yet, p pending, u unknown, s succeeded, d declined */
+  orders: string
+  bank_moved: Kobo
+  books_say: Kobo
+  servers: boolean[]
+  database: boolean
+  can_break: boolean
+  server_kills: number
+  database_crashes: number
+  passed: boolean
+  checks: { name: string; got: number; want: number }[]
+  repeats: number
+}
+
+export type Target = 'server-1' | 'server-2' | 'server-3' | 'database'
+
+export const getCrash = () => call<CrashState>('/public/crash')
+export const startCrashRun = () => call<CrashState>('/public/crash/run', { method: 'POST' })
+export const crash = (target: Target) => call<CrashState>(`/public/crash/${target}`, { method: 'POST' })

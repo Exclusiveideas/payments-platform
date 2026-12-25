@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"payments-platform/internal/checkout"
+	"payments-platform/internal/crashlab"
 	"payments-platform/internal/ledger"
 	"payments-platform/internal/merchants"
 	"payments-platform/internal/notify"
@@ -30,6 +31,8 @@ type Server struct {
 	// AllowLocalURLs lets shops use http and private addresses. It's for trying
 	// things out on your own computer, and must stay off in public.
 	AllowLocalURLs bool
+	// Crash runs the "crash it" page. Without it, there is no such page.
+	Crash *crashlab.Show
 }
 
 // Handler returns all the routes.
@@ -53,6 +56,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /pay/{id}", s.Pages)
 	mux.Handle("GET /dashboard", s.Pages)
 	mux.Handle("GET /assets/", s.Pages)
+	if s.Crash != nil {
+		mux.Handle("GET /crash", s.Pages)
+		mux.HandleFunc("GET /public/crash", s.crashState)
+		mux.HandleFunc("POST /public/crash/run", s.startCrashRun)
+		mux.HandleFunc("POST /public/crash/{what}", s.crashSomething)
+	}
 	// Browsers send cookies along with requests that other sites start. This
 	// refuses any such request that could change something.
 	return http.NewCrossOriginProtection().Handler(mux)
@@ -196,6 +205,9 @@ var userErrors = map[error]int{
 	payments.ErrCard:      http.StatusUnprocessableEntity,
 	payments.ErrKeyReused: http.StatusUnprocessableEntity,
 	notify.ErrURL:         http.StatusUnprocessableEntity,
+
+	crashlab.ErrNotNow:      http.StatusConflict,
+	crashlab.ErrAlreadyDown: http.StatusConflict,
 
 	checkout.ErrNotFound:    http.StatusNotFound,
 	checkout.ErrExpired:     http.StatusGone,
