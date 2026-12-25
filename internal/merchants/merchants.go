@@ -42,6 +42,17 @@ func ByAPIKey(ctx context.Context, pool *pgxpool.Pool, apiKey string) (id int64,
 	return id, err
 }
 
+// SetWebhook saves where to send a shop's notifications and makes a new signing
+// secret for it. Unlike an API key, the secret itself is stored, because we need
+// it to sign every message.
+func SetWebhook(ctx context.Context, pool *pgxpool.Pool, id int64, url string) (secret []byte, err error) {
+	secret = make([]byte, 32)
+	_, _ = rand.Read(secret) // never fails: Go stops the program if it can't get random bytes
+	_, err = pool.Exec(ctx,
+		`update merchants set webhook_url = $2, webhook_secret = $3 where id = $1`, id, url, secret)
+	return secret, err
+}
+
 // A plain SHA-256 is enough here. Slow password hashes protect short, guessable
 // passwords, and these keys are 130 random bits.
 func hash(apiKey string) []byte {

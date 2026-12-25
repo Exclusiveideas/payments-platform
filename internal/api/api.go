@@ -14,6 +14,7 @@ import (
 
 	"payments-platform/internal/ledger"
 	"payments-platform/internal/merchants"
+	"payments-platform/internal/notify"
 	"payments-platform/internal/payments"
 )
 
@@ -21,6 +22,9 @@ import (
 type Server struct {
 	Pool *pgxpool.Pool
 	Log  *slog.Logger
+	// AllowLocalWebhooks lets shops use http and private addresses. It's for
+	// trying things out on your own computer, and must stay off in public.
+	AllowLocalWebhooks bool
 }
 
 // Handler returns all the routes.
@@ -30,6 +34,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/payments", s.withShop(s.createPayment))
 	mux.HandleFunc("GET /v1/payments/{id}", s.withShop(s.getPayment))
 	mux.HandleFunc("GET /v1/balance", s.withShop(s.getBalance))
+	mux.HandleFunc("PUT /v1/webhook", s.withShop(s.setWebhook))
 	return mux
 }
 
@@ -115,6 +120,28 @@ func (s *Server) getBalance(w http.ResponseWriter, r *http.Request, merchantID i
 	s.send(w, http.StatusOK, map[string]ledger.Kobo{"waiting": waiting})
 }
 
+func (s *Server) setWebhook(w http.ResponseWriter, r *http.Request, merchantID int64) {
+	var body struct {
+		URL string `json:"url"`
+	}
+	in := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000))
+	in.DisallowUnknownFields()
+	if err := in.Decode(&body); err != nil {
+		s.send(w, http.StatusBadRequest, errorJSON{"the body must be JSON with url"})
+		return
+	}
+	if err := notify.CheckURL(body.URL, s.AllowLocalWebhooks); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	secret, err := merchants.SetWebhook(r.Context(), s.Pool, merchantID, body.URL)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.send(w, http.StatusOK, map[string]string{"url": body.URL, "secret": notify.SecretText(secret)})
+}
+
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 	defer cancel()
@@ -137,6 +164,7 @@ var userErrors = map[error]int{
 	payments.ErrAmount:    http.StatusUnprocessableEntity,
 	payments.ErrCard:      http.StatusUnprocessableEntity,
 	payments.ErrKeyReused: http.StatusUnprocessableEntity,
+	notify.ErrURL:         http.StatusUnprocessableEntity,
 }
 
 // fail sends an error. Anything unexpected is logged, and the caller only learns

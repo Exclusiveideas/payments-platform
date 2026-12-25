@@ -3,7 +3,7 @@
 // It starts its own PostgreSQL, the fake bank and three app servers. While
 // orders come in, it keeps killing the servers and the database without
 // warning. At the end, every order must be charged exactly once, and our books
-// must match the bank's records to the kobo.
+// must match the bank's records to the kobo. The shop must hear about them all.
 package main
 
 import (
@@ -16,6 +16,7 @@ import (
 	"log"
 	"math/rand/v2"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -26,12 +27,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"payments-platform/internal/bank"
 	"payments-platform/internal/db"
 	"payments-platform/internal/fakebank"
 	"payments-platform/internal/merchants"
+	"payments-platform/internal/notify"
 )
 
 const (
@@ -74,8 +77,14 @@ func run(bin string, orders int) error {
 		return err
 	}
 	defer pool.Close()
-	_, apiKey, err := merchants.Create(ctx, pool, "Crash test shop")
+	shopID, apiKey, err := merchants.Create(ctx, pool, "Crash test shop")
 	if err != nil {
+		return err
+	}
+	shop := &shopServer{heard: map[string]map[string]bool{}}
+	hook := httptest.NewServer(shop)
+	defer hook.Close()
+	if shop.secret, err = merchants.SetWebhook(ctx, pool, shopID, hook.URL); err != nil {
 		return err
 	}
 
@@ -147,7 +156,45 @@ func run(bin string, orders int) error {
 
 	fmt.Printf("%d orders in %.0fs, %d server kills, %d database crashes, %d requests sent again\n",
 		orders, time.Since(start).Seconds(), appKills, dbCrashes, resends)
-	return check(ctx, pool, orders)
+	return check(ctx, pool, shop, orders)
+}
+
+// shopServer is the shop's side of notifications. It writes down which ones it
+// got for each payment, and loses 5% of its replies, so some are sent twice.
+type shopServer struct {
+	secret []byte
+
+	mu     sync.Mutex
+	heard  map[string]map[string]bool // payment id and event -> notification ids
+	forged int
+	total  int
+}
+
+func (s *shopServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	var event struct {
+		Type string
+		Data struct{ ID string }
+	}
+	if err != nil || json.Unmarshal(body, &event) != nil {
+		return // a killed server can leave half a message
+	}
+	id := r.Header.Get("webhook-id")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r.Header.Get("webhook-signature") != notify.Sign(s.secret, id, r.Header.Get("webhook-timestamp"), string(body)) {
+		s.forged++
+		return
+	}
+	s.total++
+	key := event.Data.ID + " " + event.Type
+	if s.heard[key] == nil {
+		s.heard[key] = map[string]bool{}
+	}
+	s.heard[key][id] = true
+	if rand.Float64() < 0.05 {
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // Every order gets its own amount, so we can tell orders apart at the bank.
@@ -221,13 +268,17 @@ func waitUntilDone(ctx context.Context, pool *pgxpool.Pool, orders int) error {
 			}
 			return nil
 		}
+		// A shop that fails twice normally waits 5 minutes or more for the next
+		// try. Skip that wait: we're testing crashes, not patience.
+		_, _ = pool.Exec(ctx, `update jobs set run_at = now()
+			where kind = 'notify_shop' and run_at > now() + interval '10 seconds'`)
 		time.Sleep(200 * time.Millisecond) // an error here is just the database being down
 	}
 	return errors.New("orders were still waiting when time ran out")
 }
 
 // check compares the bank's records with our books.
-func check(ctx context.Context, pool *pgxpool.Pool, orders int) error {
+func check(ctx context.Context, pool *pgxpool.Pool, shop *shopServer, orders int) error {
 	resp, err := http.Get(bankURL + "/report")
 	if err != nil {
 		return err
@@ -255,6 +306,27 @@ func check(ctx context.Context, pool *pgxpool.Pool, orders int) error {
 		missing += max(0, want-got)
 		extra += max(0, got-want)
 	}
+	shop.mu.Lock()
+	defer shop.mu.Unlock()
+	notHeard, twoIDs := 0, 0
+	rows, err := pool.Query(ctx, `select id || ' payment.' || status from payments`)
+	if err != nil {
+		return err
+	}
+	events, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, e := range events {
+		switch len(shop.heard[e]) {
+		case 0:
+			notHeard++
+		case 1:
+		default:
+			twoIDs++
+		}
+	}
+	fmt.Printf("shop got %d notifications, %d of them repeats\n", shop.total, shop.total-len(shop.heard))
 	fmt.Printf("bank moved ₦%.2f, and saw %d requests it had already handled\n", float64(bankTotal)/100, report.Repeats)
 
 	ok := true
@@ -281,11 +353,15 @@ func check(ctx context.Context, pool *pgxpool.Pool, orders int) error {
 		select count(*) from accounts a
 		where balance + coalesce((select sum(amount) from balance_changes where account_id = a.id), 0)
 		   <> coalesce((select sum(amount) from entries where account_id = a.id), 0)`), 0)
+	expect("payments the shop never heard about", int64(notHeard), 0)
+	expect("payments with two different notifications", int64(twoIDs), 0)
+	expect("wrong results sent to the shop", int64(len(shop.heard)-(orders-notHeard)), 0)
+	expect("notifications with a bad signature", int64(shop.forged), 0)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return errors.New("the books are wrong")
+		return errors.New("some checks failed, see BAD above")
 	}
 	return nil
 }
@@ -294,7 +370,7 @@ func startApp(bin string, i int, logs io.Writer) (*exec.Cmd, error) {
 	c := exec.Command(filepath.Join(bin, "app"))
 	c.Env = append(os.Environ(),
 		"ADDR="+appAddrs[i], "DATABASE_URL="+dbURL+"?pool_max_conns=12", "BANK_URL="+bankURL,
-		"BANK_TIMEOUT=300ms", "JOB_BORROW=2s") // short, so the test doesn't sit waiting
+		"BANK_TIMEOUT=300ms", "SHOP_TIMEOUT=500ms", "JOB_BORROW=2s", "ALLOW_LOCAL_WEBHOOKS=yes") // short, so the test doesn't sit waiting
 	c.Stderr = logs
 	return c, c.Start()
 }

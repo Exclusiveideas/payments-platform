@@ -9,7 +9,8 @@ accepts two test card numbers and refuses all others.
 1. A shop sends a payment. We save it and a job to charge it in one transaction.
 2. A worker takes the job and asks the bank to charge the card. Every retry sends
    the same key, so the bank can't charge twice.
-3. The bank's answer, the books and the finished job are saved in one transaction.
+3. The bank's answer, the books and the finished job are saved in one transaction,
+   with a new job to tell the shop.
 
 If a server dies at any point, its job goes back on the list and another server
 finishes it.
@@ -36,6 +37,19 @@ curl localhost:8080/v1/payments \
 curl localhost:8080/v1/balance -H "Authorization: Bearer YOUR_KEY"
 ```
 
+To hear about payments, give us an address on your shop's server. Start the app
+with `ALLOW_LOCAL_WEBHOOKS=yes` to use one on your own computer:
+
+```sh
+curl -X PUT localhost:8080/v1/webhook -H "Authorization: Bearer YOUR_KEY" \
+  -d '{"url": "http://localhost:3000/payments"}'
+```
+
+We sign each notification in the [Standard Webhooks](https://www.standardwebhooks.com)
+format with the secret this returns. If your server doesn't answer with a 2xx
+status, we try nine more times over about three days. The same notification can
+arrive twice, so skip any `webhook-id` you have already seen.
+
 Amounts are in kobo: 1000000 is ₦10,000. Send the first command again and you get
 the same payment back. The card `4000 0000 0000 0002` is always declined.
 
@@ -47,7 +61,8 @@ make crash   # needs PostgreSQL installed, because it starts and crashes its own
 ```
 
 `make crash` sends 5,000 orders while killing the app servers and the database,
-then compares the bank's records with our books.
+then compares the bank's records with our books and checks that the shop heard
+about every payment.
 
 ## Where things are
 
@@ -59,6 +74,7 @@ then compares the bank's records with our books.
 | `internal/payments` | Takes a payment from pending to succeeded. **Start reading here** |
 | `internal/ledger` | The books, and the only code that records money |
 | `internal/jobs` | The to-do list |
+| `internal/notify` | Tells shops what happened, and keeps trying |
 | `internal/bank` | How we talk to a bank |
 | `internal/api` | The web API |
 | `internal/merchants` | Shops and API keys |

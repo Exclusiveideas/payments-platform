@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"payments-platform/internal/bank"
 	"payments-platform/internal/jobs"
 	"payments-platform/internal/ledger"
+	"payments-platform/internal/merchants"
 	"payments-platform/internal/testdb"
 )
 
@@ -47,6 +49,7 @@ type world struct {
 	pool    *pgxpool.Pool
 	bank    *scriptedBank
 	worker  *Worker
+	runner  *jobs.Runner
 	shop    int64
 	account ledger.AccountID
 }
@@ -55,10 +58,10 @@ func setup(t *testing.T) *world {
 	pool := testdb.New(t)
 	shop, _, account := testdb.Shop(t, pool)
 	b := &scriptedBank{charged: map[string]int64{}}
-	return &world{t, pool, b, &Worker{
-		Pool: pool, Bank: b, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		BorrowFor: 10 * time.Second, IdleWait: time.Millisecond,
-	}, shop, account}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	w := &Worker{Pool: pool, Bank: b, Log: log}
+	r := &jobs.Runner{Pool: pool, Log: log, Kind: jobs.ChargePayment, Do: w.Do, BorrowFor: 10 * time.Second}
+	return &world{t, pool, b, w, r, shop, account}
 }
 
 func (w *world) create(key, card string) Payment {
@@ -72,7 +75,7 @@ func (w *world) create(key, card string) Payment {
 
 func (w *world) runOne() {
 	w.t.Helper()
-	worked, err := w.worker.RunOne(context.Background())
+	worked, err := w.runner.RunOne(context.Background())
 	if err != nil || !worked {
 		w.t.Fatalf("RunOne: worked=%v err=%v", worked, err)
 	}
@@ -112,6 +115,24 @@ func TestPaymentSucceeds(t *testing.T) {
 	w.want(p, Pending, 0, 1)
 	w.runOne()
 	w.want(p, Succeeded, 985_000, 0)
+}
+
+func TestShopWithWebhookIsNotified(t *testing.T) {
+	w := setup(t)
+	ctx := context.Background()
+	if _, err := merchants.SetWebhook(ctx, w.pool, w.shop, "https://shop.example/hook"); err != nil {
+		t.Fatal(err)
+	}
+	p := w.create("order-1", okCard)
+	w.runOne()
+	w.want(p, Succeeded, 985_000, 1) // the one job left is the notification
+	var kind, body string
+	if err := w.pool.QueryRow(ctx, `select j.kind, n.body from jobs j join notifications n using (payment_id)`).Scan(&kind, &body); err != nil {
+		t.Fatal(err)
+	}
+	if kind != jobs.NotifyShop || !strings.Contains(body, p.ID) || !strings.Contains(body, "payment.succeeded") {
+		t.Errorf("job %s, body %s", kind, body)
+	}
 }
 
 func TestDeclinedPaymentMovesNoMoney(t *testing.T) {
@@ -170,7 +191,7 @@ func TestCrashAfterChargeIsFinishedByAnotherWorker(t *testing.T) {
 	w := setup(t)
 	ctx := context.Background()
 	p := w.create("order-1", okCard)
-	if _, ok, err := jobs.Take(ctx, w.pool, time.Minute); !ok || err != nil {
+	if _, ok, err := jobs.Take(ctx, w.pool, jobs.ChargePayment, time.Minute); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
 	if _, err := w.bank.Charge(ctx, p.ID, bank.ChargeRequest{Amount: int64(p.Amount), Card: p.Card}); err != nil {
@@ -191,7 +212,7 @@ func TestLateWorkerChangesNothing(t *testing.T) {
 	w := setup(t)
 	ctx := context.Background()
 	p := w.create("order-1", okCard)
-	late, ok, err := jobs.Take(ctx, w.pool, time.Minute)
+	late, ok, err := jobs.Take(ctx, w.pool, jobs.ChargePayment, time.Minute)
 	if !ok || err != nil {
 		t.Fatal(ok, err)
 	}

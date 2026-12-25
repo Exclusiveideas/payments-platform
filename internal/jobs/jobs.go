@@ -13,8 +13,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// ChargePayment is the job that asks the bank to charge a payment.
-const ChargePayment = "charge_payment"
+// The kinds of job.
+const (
+	ChargePayment = "charge_payment" // ask the bank to charge a payment
+	NotifyShop    = "notify_shop"    // tell a shop's server what happened
+)
 
 // Job is one thing to do.
 type Job struct {
@@ -32,18 +35,18 @@ func Add(ctx context.Context, tx pgx.Tx, kind, paymentID string) error {
 	return err
 }
 
-// Take borrows the next job for a while. If this server dies, the time runs out
+// Take borrows the next job of one kind for a while. If this server dies, the time runs out
 // and another server can take the job. ok is false when there is nothing to do.
 //
 // "skip locked" lets many workers ask at once without waiting for each other.
-func Take(ctx context.Context, pool *pgxpool.Pool, borrowFor time.Duration) (job Job, ok bool, err error) {
+func Take(ctx context.Context, pool *pgxpool.Pool, kind string, borrowFor time.Duration) (job Job, ok bool, err error) {
 	err = pool.QueryRow(ctx, `
 		update jobs set run_at = now() + $1, attempts = attempts + 1
 		where id = (
-			select id from jobs where run_at <= now()
+			select id from jobs where kind = $2 and run_at <= now()
 			order by run_at for update skip locked limit 1
 		)
-		returning id, kind, payment_id, attempts`, borrowFor).
+		returning id, kind, payment_id, attempts`, borrowFor, kind).
 		Scan(&job.ID, &job.Kind, &job.PaymentID, &job.Attempt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, false, nil
