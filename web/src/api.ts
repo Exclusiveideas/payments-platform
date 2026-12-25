@@ -119,3 +119,11 @@ export type Target = 'server-1' | 'server-2' | 'server-3' | 'database'
 export const getCrash = () => call<CrashState>('/public/crash')
 export const startCrashRun = () => call<CrashState>('/public/crash/run', { method: 'POST' })
 export const crash = (target: Target) => call<CrashState>(`/public/crash/${target}`, { method: 'POST' })
+
+// The home page
+
+/** What this site has switched on. */
+export type Site = { demo: boolean; crash: boolean }
+
+export const getSite = () => call<Site>('/public/site')
+export const openDemo = () => call<{ url: string }>('/public/demo', { method: 'POST' })

@@ -1,0 +1,60 @@
+# Everything the public site runs, on one server. Only Caddy can be reached from
+# outside. See "Put it online" in the README.
+name: payments
+services:
+  caddy: # gets the HTTPS certificate and renews it
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+
+  app:
+    build: ..
+    image: payments-platform
+    restart: unless-stopped
+    init: true # cleans up after the programs that the crash page kills
+    stop_grace_period: 20s # lets payments in progress finish
+    depends_on:
+      db: { condition: service_healthy }
+      bank: { condition: service_started }
+    environment:
+      ADDR: 0.0.0.0:8080
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?}@db:5432/payments
+      BANK_URL: http://bank:9000
+      PUBLIC_URL: https://${DOMAIN:?}
+      CRASH_PAGE: "yes"
+      DEMO_API_KEY: ${DEMO_API_KEY:-}
+    # Visitors can keep the crash page busy, so leave room for everything else.
+    mem_limit: 1g
+    cpus: 1.5
+    tmpfs: ["/tmp:mode=1777,size=512m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  bank: # the fake one
+    image: payments-platform
+    pull_policy: never # app builds it
+    restart: unless-stopped
+    command: ["bank", "-addr", "0.0.0.0:9000", "-file", "/data/charges.jsonl"]
+    volumes: ["bank:/data"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: payments
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "payments", "-h", "127.0.0.1"]
+      interval: 3s
+      retries: 20
+
+volumes:
+  caddy:
+  bank:
+  db:
