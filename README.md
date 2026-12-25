@@ -84,6 +84,24 @@ a separate copy of the platform, then see whether the books still match. It need
 PostgreSQL installed too. Each copy of the app would run its own show, so turn it
 on for one only.
 
+## Put it online
+
+You need a small server with Docker (2 GB of memory is enough) and a web address
+that points to it.
+
+```sh
+cd deploy
+printf 'DOMAIN=pay.example.com\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
+docker compose up -d --build
+docker compose exec app app create-shop "Ada's Shoes"    # prints an API key
+```
+
+Add `DEMO_API_KEY=` and that key to `deploy/.env`, then run `docker compose up -d`
+again. Visitors can now buy from that shop on the home page, and you can watch
+their payments at `/dashboard` with the same key.
+
+To update, run `git pull` and `docker compose up -d --build`.
+
 ## Where things are
 
 | Folder | Job |
@@ -97,7 +115,8 @@ on for one only.
 | `internal/jobs` | The to-do list |
 | `internal/checkout` | One order on our payment page |
 | `internal/dashboard` | What a shop owner sees about their payments |
-| `web` | The payment page, the dashboard and the crash page, in TypeScript and React |
+| `deploy` | Everything needed to run it on a server |
+| `web` | All the pages, in TypeScript and React |
 | `internal/notify` | Tells shops what happened, and keeps trying |
 | `internal/bank` | How we talk to a bank |
 | `internal/api` | The web API |

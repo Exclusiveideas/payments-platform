@@ -33,6 +33,8 @@ type Server struct {
 	AllowLocalURLs bool
 	// Crash runs the "crash it" page. Without it, there is no such page.
 	Crash *crashlab.Show
+	// DemoShop is the shop that visitors can buy from on the home page, or 0.
+	DemoShop int64
 }
 
 // Handler returns all the routes.
@@ -53,6 +55,11 @@ func (s *Server) Handler() http.Handler {
 	// checkout's id is enough to see it and pay it.
 	mux.HandleFunc("GET /public/checkouts/{id}", s.getCheckout)
 	mux.HandleFunc("POST /public/checkouts/{id}/pay", s.payCheckout)
+	mux.HandleFunc("GET /public/site", s.site)
+	if s.DemoShop != 0 {
+		mux.HandleFunc("POST /public/demo", s.openDemo)
+	}
+	mux.Handle("GET /{$}", s.Pages)
 	mux.Handle("GET /pay/{id}", s.Pages)
 	mux.Handle("GET /dashboard", s.Pages)
 	mux.Handle("GET /assets/", s.Pages)
@@ -208,6 +215,8 @@ var userErrors = map[error]int{
 
 	crashlab.ErrNotNow:      http.StatusConflict,
 	crashlab.ErrAlreadyDown: http.StatusConflict,
+
+	errDemoBusy: http.StatusTooManyRequests,
 
 	checkout.ErrNotFound:    http.StatusNotFound,
 	checkout.ErrExpired:     http.StatusGone,

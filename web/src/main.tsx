@@ -9,9 +9,12 @@ const CheckoutPage = lazy(() => import('./CheckoutPage'))
 const Dashboard = lazy(() => import('./Dashboard'))
 const CrashPage = lazy(() => import('./CrashPage'))
 
+const HomePage = lazy(() => import('./HomePage'))
+
 const checkoutId = location.pathname.match(/^\/pay\/([\w-]+)$/)?.[1]
 
 function page() {
+  if (location.pathname === '/') return <HomePage />
   if (location.pathname === '/dashboard') return <Dashboard />
   if (location.pathname === '/crash') return <CrashPage />
   return <CheckoutPage id={checkoutId ?? ''} />
