@@ -66,6 +66,7 @@ type Payment struct {
 	Card       string
 	Status     Status
 	CreatedAt  time.Time
+	CheckoutID string // empty unless it was paid on our payment page
 }
 
 // NewPayment is what a shop sends us.
@@ -74,12 +75,13 @@ type NewPayment struct {
 	IdempotencyKey string
 	Amount         ledger.Kobo
 	CardNumber     string
+	CheckoutID     string // empty unless it's paid on our payment page
 }
 
-const columns = `id, merchant_id, amount, card, status, created_at`
+const columns = `id, merchant_id, amount, card, status, created_at, coalesce(checkout_id, '')`
 
 func scan(row pgx.Row) (p Payment, err error) {
-	err = row.Scan(&p.ID, &p.MerchantID, &p.Amount, &p.Card, &p.Status, &p.CreatedAt)
+	err = row.Scan(&p.ID, &p.MerchantID, &p.Amount, &p.Card, &p.Status, &p.CreatedAt, &p.CheckoutID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -91,6 +93,15 @@ func scan(row pgx.Row) (p Payment, err error) {
 //
 // Sending the same key again returns the first payment, with created = false.
 func Create(ctx context.Context, pool *pgxpool.Pool, n NewPayment) (p Payment, created bool, err error) {
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		p, created, err = CreateIn(ctx, tx, n)
+		return err
+	})
+	return p, created, err
+}
+
+// CreateIn is Create, as part of the caller's transaction.
+func CreateIn(ctx context.Context, tx pgx.Tx, n NewPayment) (p Payment, created bool, err error) {
 	card, ok := testCards[n.CardNumber]
 	switch {
 	case n.IdempotencyKey == "" || len(n.IdempotencyKey) > 255:
@@ -101,35 +112,29 @@ func Create(ctx context.Context, pool *pgxpool.Pool, n NewPayment) (p Payment, c
 		return p, false, ErrCard
 	}
 
-	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		var err error
-		p, err = scan(tx.QueryRow(ctx, `
-			insert into payments (merchant_id, idempotency_key, amount, card) values ($1, $2, $3, $4)
-			on conflict (merchant_id, idempotency_key) do nothing
-			returning `+columns, n.MerchantID, n.IdempotencyKey, n.Amount, card))
-		if err == nil {
-			created = true
-			return jobs.Add(ctx, tx, jobs.ChargePayment, p.ID)
-		}
-		if !errors.Is(err, ErrNotFound) {
-			return err
-		}
-		// Nothing was inserted, so this key has been used. Return that payment.
-		p, err = scan(tx.QueryRow(ctx,
-			`select `+columns+` from payments where merchant_id = $1 and idempotency_key = $2`,
-			n.MerchantID, n.IdempotencyKey))
-		if err != nil {
-			return err
-		}
-		if p.Amount != n.Amount || p.Card != card {
-			return ErrKeyReused
-		}
-		return nil
-	})
-	if err != nil {
+	p, err = scan(tx.QueryRow(ctx, `
+		insert into payments (merchant_id, idempotency_key, amount, card, checkout_id)
+		values ($1, $2, $3, $4, nullif($5, ''))
+		on conflict (merchant_id, idempotency_key) do nothing
+		returning `+columns, n.MerchantID, n.IdempotencyKey, n.Amount, card, n.CheckoutID))
+	if err == nil {
+		return p, true, jobs.Add(ctx, tx, jobs.ChargePayment, p.ID)
+	}
+	if !errors.Is(err, ErrNotFound) {
 		return Payment{}, false, fmt.Errorf("create payment: %w", err)
 	}
-	return p, created, nil
+
+	// Nothing was inserted, so this key has been used. Return that payment.
+	p, err = scan(tx.QueryRow(ctx,
+		`select `+columns+` from payments where merchant_id = $1 and idempotency_key = $2`,
+		n.MerchantID, n.IdempotencyKey))
+	if err != nil {
+		return Payment{}, false, fmt.Errorf("find payment: %w", err)
+	}
+	if p.Amount != n.Amount || p.Card != card || p.CheckoutID != n.CheckoutID {
+		return Payment{}, false, ErrKeyReused
+	}
+	return p, false, nil
 }
 
 // Get returns one of a shop's payments. Another shop's payment is "not found".

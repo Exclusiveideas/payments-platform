@@ -17,7 +17,8 @@ func TestAPI(t *testing.T) {
 	pool := testdb.New(t)
 	_, ada, _ := testdb.Shop(t, pool)
 	_, other, _ := testdb.Shop(t, pool)
-	h := (&api.Server{Pool: pool, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}).Handler()
+	h := (&api.Server{Pool: pool, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Pages: http.NotFoundHandler(), PublicURL: "https://pay.example"}).Handler()
 
 	call := func(method, path, apiKey, idemKey, body string) (int, map[string]any) {
 		t.Helper()
@@ -74,6 +75,23 @@ func TestAPI(t *testing.T) {
 	}
 	code, _ = call("PUT", "/v1/webhook", ada, "", `{"url": "http://127.0.0.1:5432"}`)
 	want("private webhook", code, http.StatusUnprocessableEntity)
+
+	order := `{"amount": 1000000, "description": "Red shoes", "return_url": "https://shop.example"}`
+	code, co := call("POST", "/v1/checkouts", ada, "order-2", order)
+	want("open checkout", code, http.StatusCreated)
+	if url, _ := co["url"].(string); url != "https://pay.example/pay/"+co["id"].(string) {
+		t.Errorf("checkout url = %q", url)
+	}
+	public := "/public/checkouts/" + co["id"].(string)
+	code, paid := call("POST", public+"/pay", "", "", `{"card_number": "4242 4242 4242 4242"}`)
+	want("pay checkout", code, http.StatusOK)
+	if paid["state"] != "processing" {
+		t.Errorf("state = %v, want processing", paid["state"])
+	}
+	code, _ = call("GET", "/public/checkouts/co_guess", "", "", "")
+	want("guessed checkout", code, http.StatusNotFound)
+	code, _ = call("POST", "/v1/checkouts", ada, "order-3", `{"amount": 1000000, "description": "x", "return_url": "javascript:alert(1)"}`)
+	want("script as return address", code, http.StatusUnprocessableEntity)
 
 	// A refused card number must not come back in the reply.
 	code, out := call("POST", "/v1/payments", ada, "y", `{"amount": 1000000, "card_number": "4111111111111111"}`)

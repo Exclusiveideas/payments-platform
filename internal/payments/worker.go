@@ -78,7 +78,7 @@ func (w *Worker) saveResult(ctx context.Context, job jobs.Job, result bank.Resul
 			return err
 		}
 		if err := notify.Queue(ctx, tx, p.MerchantID, notify.Event{
-			PaymentID: p.ID, Type: "payment." + string(status), Amount: p.Amount,
+			PaymentID: p.ID, Type: "payment." + string(status), Amount: p.Amount, CheckoutID: p.CheckoutID,
 		}); err != nil {
 			return err
 		}

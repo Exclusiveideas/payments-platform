@@ -66,7 +66,7 @@ func setup(t *testing.T) *world {
 
 func (w *world) create(key, card string) Payment {
 	w.t.Helper()
-	p, _, err := Create(context.Background(), w.pool, NewPayment{w.shop, key, 1_000_000, card})
+	p, _, err := Create(context.Background(), w.pool, NewPayment{MerchantID: w.shop, IdempotencyKey: key, Amount: 1_000_000, CardNumber: card})
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestDoubleTapMakesOnePayment(t *testing.T) {
 	made := make([]bool, 20)
 	for i := range ids {
 		wg.Go(func() {
-			p, created, err := Create(context.Background(), w.pool, NewPayment{w.shop, "order-1", 1_000_000, okCard})
+			p, created, err := Create(context.Background(), w.pool, NewPayment{MerchantID: w.shop, IdempotencyKey: "order-1", Amount: 1_000_000, CardNumber: okCard})
 			if err != nil {
 				t.Error(err)
 			}
@@ -234,13 +234,13 @@ func TestBadPaymentsAreRefused(t *testing.T) {
 		in   NewPayment
 		want error
 	}{
-		"no key":                     {NewPayment{w.shop, "", 1_000_000, okCard}, ErrKey},
-		"too small":                  {NewPayment{w.shop, "k", MinAmount - 1, okCard}, ErrAmount},
-		"negative":                   {NewPayment{w.shop, "k", -1_000_000, okCard}, ErrAmount},
-		"too large":                  {NewPayment{w.shop, "k", MaxAmount + 1, okCard}, ErrAmount},
-		"card not on the test list":  {NewPayment{w.shop, "k", 1_000_000, "4111111111111111"}, ErrCard},
-		"used key, different amount": {NewPayment{w.shop, "used", 2_000_000, okCard}, ErrKeyReused},
-		"used key, different card":   {NewPayment{w.shop, "used", 1_000_000, badCard}, ErrKeyReused},
+		"no key":                     {NewPayment{w.shop, "", 1_000_000, okCard, ""}, ErrKey},
+		"too small":                  {NewPayment{w.shop, "k", MinAmount - 1, okCard, ""}, ErrAmount},
+		"negative":                   {NewPayment{w.shop, "k", -1_000_000, okCard, ""}, ErrAmount},
+		"too large":                  {NewPayment{w.shop, "k", MaxAmount + 1, okCard, ""}, ErrAmount},
+		"card not on the test list":  {NewPayment{w.shop, "k", 1_000_000, "4111111111111111", ""}, ErrCard},
+		"used key, different amount": {NewPayment{w.shop, "used", 2_000_000, okCard, ""}, ErrKeyReused},
+		"used key, different card":   {NewPayment{w.shop, "used", 1_000_000, badCard, ""}, ErrKeyReused},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, _, err := Create(context.Background(), w.pool, test.in); !errors.Is(err, test.want) {

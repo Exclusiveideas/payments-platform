@@ -41,15 +41,22 @@ type Event struct {
 	PaymentID string
 	Type      string // such as "payment.succeeded"
 	Amount    ledger.Kobo
+	// CheckoutID tells the shop which order was paid. It's empty for payments
+	// made straight through the API.
+	CheckoutID string
 }
 
 // Queue saves a notification and a job to send it, as part of the transaction
 // that changed the payment. It does nothing for a shop with no webhook.
 func Queue(ctx context.Context, tx pgx.Tx, merchantID int64, e Event) error {
+	data := map[string]any{"id": e.PaymentID, "amount": e.Amount}
+	if e.CheckoutID != "" {
+		data["checkout_id"] = e.CheckoutID
+	}
 	body, err := json.Marshal(map[string]any{
 		"type":      e.Type,
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
-		"data":      map[string]any{"id": e.PaymentID, "amount": e.Amount},
+		"data":      data,
 	})
 	if err != nil {
 		return err

@@ -17,11 +17,11 @@ finishes it.
 
 ## Run it
 
-You need Go 1.27 or later and Docker.
+You need Go 1.27 or later, Node 22 or later, and Docker.
 
 ```sh
 docker compose up -d
-make build
+make web build
 ./bin/bank &                          # the fake bank
 ./bin/app create-shop "Ada's Shop"    # prints an API key
 ./bin/app                             # the app, on port 8080
@@ -37,8 +37,19 @@ curl localhost:8080/v1/payments \
 curl localhost:8080/v1/balance -H "Authorization: Bearer YOUR_KEY"
 ```
 
+To take a payment on our page, open a checkout and visit the `url` it returns:
+
+```sh
+curl localhost:8080/v1/checkouts \
+  -H "Authorization: Bearer YOUR_KEY" -H "Idempotency-Key: order-2" \
+  -d '{"amount": 2450000, "description": "Leather sandals", "return_url": "https://example.com"}'
+```
+
+A declined card can be replaced, but an order can't be paid twice, even from two
+tabs at once. The database enforces it. A checkout lasts 24 hours.
+
 To hear about payments, give us an address on your shop's server. Start the app
-with `ALLOW_LOCAL_WEBHOOKS=yes` to use one on your own computer:
+with `ALLOW_LOCAL_URLS=yes` to use one on your own computer:
 
 ```sh
 curl -X PUT localhost:8080/v1/webhook -H "Authorization: Bearer YOUR_KEY" \
@@ -74,6 +85,8 @@ about every payment.
 | `internal/payments` | Takes a payment from pending to succeeded. **Start reading here** |
 | `internal/ledger` | The books, and the only code that records money |
 | `internal/jobs` | The to-do list |
+| `internal/checkout` | One order on our payment page |
+| `web` | The payment page, in TypeScript and React |
 | `internal/notify` | Tells shops what happened, and keeps trying |
 | `internal/bank` | How we talk to a bank |
 | `internal/api` | The web API |

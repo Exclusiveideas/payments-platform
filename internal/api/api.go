@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"payments-platform/internal/checkout"
 	"payments-platform/internal/ledger"
 	"payments-platform/internal/merchants"
 	"payments-platform/internal/notify"
@@ -22,9 +23,13 @@ import (
 type Server struct {
 	Pool *pgxpool.Pool
 	Log  *slog.Logger
-	// AllowLocalWebhooks lets shops use http and private addresses. It's for
-	// trying things out on your own computer, and must stay off in public.
-	AllowLocalWebhooks bool
+	// Pages serves the payment page.
+	Pages http.Handler
+	// PublicURL is this server's own address, used to make payment page links.
+	PublicURL string
+	// AllowLocalURLs lets shops use http and private addresses. It's for trying
+	// things out on your own computer, and must stay off in public.
+	AllowLocalURLs bool
 }
 
 // Handler returns all the routes.
@@ -35,6 +40,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/payments/{id}", s.withShop(s.getPayment))
 	mux.HandleFunc("GET /v1/balance", s.withShop(s.getBalance))
 	mux.HandleFunc("PUT /v1/webhook", s.withShop(s.setWebhook))
+	mux.HandleFunc("POST /v1/checkouts", s.withShop(s.createCheckout))
+	// The payment page uses these two. A shopper has no API key: knowing the
+	// checkout's id is enough to see it and pay it.
+	mux.HandleFunc("GET /public/checkouts/{id}", s.getCheckout)
+	mux.HandleFunc("POST /public/checkouts/{id}/pay", s.payCheckout)
+	mux.Handle("GET /pay/{id}", s.Pages)
+	mux.Handle("GET /assets/", s.Pages)
 	return mux
 }
 
@@ -73,28 +85,20 @@ func (s *Server) createPayment(w http.ResponseWriter, r *http.Request, merchantI
 		Amount     ledger.Kobo `json:"amount"`
 		CardNumber string      `json:"card_number"`
 	}
-	in := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000))
-	in.DisallowUnknownFields()
-	if err := in.Decode(&body); err != nil {
-		// Don't repeat the decoder's message: it could quote a card number.
-		s.send(w, http.StatusBadRequest, errorJSON{"the body must be JSON with amount and card_number"})
+	if !s.read(w, r, &body, "amount and card_number") {
 		return
 	}
 	p, created, err := payments.Create(r.Context(), s.Pool, payments.NewPayment{
 		MerchantID:     merchantID,
 		IdempotencyKey: r.Header.Get("Idempotency-Key"),
 		Amount:         body.Amount,
-		CardNumber:     strings.ReplaceAll(body.CardNumber, " ", ""),
+		CardNumber:     withoutSpaces(body.CardNumber),
 	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	status := http.StatusOK
-	if created {
-		status = http.StatusCreated
-	}
-	s.send(w, status, toJSON(p))
+	s.send(w, okOrCreated(created), toJSON(p))
 }
 
 func (s *Server) getPayment(w http.ResponseWriter, r *http.Request, merchantID int64) {
@@ -124,13 +128,10 @@ func (s *Server) setWebhook(w http.ResponseWriter, r *http.Request, merchantID i
 	var body struct {
 		URL string `json:"url"`
 	}
-	in := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000))
-	in.DisallowUnknownFields()
-	if err := in.Decode(&body); err != nil {
-		s.send(w, http.StatusBadRequest, errorJSON{"the body must be JSON with url"})
+	if !s.read(w, r, &body, "url") {
 		return
 	}
-	if err := notify.CheckURL(body.URL, s.AllowLocalWebhooks); err != nil {
+	if err := notify.CheckURL(body.URL, s.AllowLocalURLs); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -152,6 +153,27 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	s.send(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// read decodes a JSON body. If it can't, it answers the request and returns false.
+func (s *Server) read(w http.ResponseWriter, r *http.Request, body any, fields string) bool {
+	in := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000))
+	in.DisallowUnknownFields()
+	if err := in.Decode(body); err != nil {
+		// Don't repeat the decoder's message: it could quote a card number.
+		s.send(w, http.StatusBadRequest, errorJSON{"the body must be JSON with " + fields})
+		return false
+	}
+	return true
+}
+
+func okOrCreated(created bool) int {
+	if created {
+		return http.StatusCreated
+	}
+	return http.StatusOK
+}
+
+func withoutSpaces(cardNumber string) string { return strings.ReplaceAll(cardNumber, " ", "") }
+
 type errorJSON struct {
 	Error string `json:"error"`
 }
@@ -165,6 +187,11 @@ var userErrors = map[error]int{
 	payments.ErrCard:      http.StatusUnprocessableEntity,
 	payments.ErrKeyReused: http.StatusUnprocessableEntity,
 	notify.ErrURL:         http.StatusUnprocessableEntity,
+
+	checkout.ErrNotFound:    http.StatusNotFound,
+	checkout.ErrExpired:     http.StatusGone,
+	checkout.ErrTooMany:     http.StatusTooManyRequests,
+	checkout.ErrDescription: http.StatusUnprocessableEntity,
 }
 
 // fail sends an error. Anything unexpected is logged, and the caller only learns
