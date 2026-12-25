@@ -1,14 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { getCheckout, payCheckout, Refused, type Checkout } from './api'
-
-const naira = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' })
+import './checkout.css'
+import { money, sentence } from './text'
 
 const testCards = [
   { number: '4242 4242 4242 4242', does: 'pays' },
   { number: '4000 0000 0000 0002', does: 'is declined' },
 ]
 
-export function CheckoutPage({ id }: { id: string }) {
+export default function CheckoutPage({ id }: { id: string }) {
   const [checkout, setCheckout] = useState<Checkout>()
   const [missing, setMissing] = useState(false)
   // True when we've lost touch with the server and don't know the latest state.
@@ -47,17 +47,19 @@ export function CheckoutPage({ id }: { id: string }) {
   }, [id, mustCheck, checks])
 
   if (missing)
-    return (
-      <Message title="We can't find this checkout">Check the link, or ask the shop to send you a new one.</Message>
-    )
+    return <Message title="We can't find this checkout">Check the link, or ask the shop to send you a new one.</Message>
   if (!checkout)
-    return <Message title={offline ? "Can't connect" : 'Loading'}>{offline && 'Check your internet. We keep trying.'}</Message>
+    return (
+      <Message title={offline ? "Can't connect" : 'Loading'}>
+        {offline && 'Check your internet. We keep trying.'}
+      </Message>
+    )
 
   return (
     <div className="page">
       <aside>
         <p className="shop">{checkout.shop}</p>
-        <p className="amount">{naira.format(checkout.amount / 100)}</p>
+        <p className="amount">{money(checkout.amount)}</p>
         <p>{checkout.description}</p>
       </aside>
       <main>
@@ -101,7 +103,7 @@ function Panel({ id, checkout, onChange, onLost }: PanelProps) {
     case 'paid':
       return (
         <Status title="Payment complete">
-          You paid {checkout.shop} {naira.format(checkout.amount / 100)}.
+          You paid {checkout.shop} {money(checkout.amount)}.
           <a className="button" href={checkout.return_url}>
             Back to {checkout.shop}
           </a>
@@ -158,7 +160,7 @@ function CardForm({ id, checkout, onChange, onLost }: PanelProps) {
         required
       />
       <button className="button" disabled={sending}>
-        {sending ? 'Sending' : `Pay ${naira.format(checkout.amount / 100)}`}
+        {sending ? 'Sending' : `Pay ${money(checkout.amount)}`}
       </button>
       <div className="cards">
         <p>Test cards you can use:</p>
@@ -196,6 +198,3 @@ const spaced = (text: string) =>
     .replace(/\D/g, '')
     .slice(0, 16)
     .replace(/(.{4})(?=.)/g, '$1 ')
-
-/** The API's messages start with a small letter. */
-const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`

@@ -1,13 +1,3 @@
-export type State = 'open' | 'declined' | 'processing' | 'checking' | 'paid' | 'expired'
-
-export type Checkout = {
-  shop: string
-  amount: number // in kobo
-  description: string
-  return_url: string
-  state: State
-}
-
 /** The server understood us and said no. The message is safe to show. */
 export class Refused extends Error {
   constructor(
@@ -18,19 +8,89 @@ export class Refused extends Error {
   }
 }
 
-/** Anything else that goes wrong throws a plain Error: we don't know what happened. */
-async function call(path: string, body?: object): Promise<Checkout> {
-  const response = await fetch(`/public/checkouts/${path}`, {
-    method: body ? 'POST' : 'GET',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+type Options = { method?: string; body?: object; key?: string }
+
+/** Any other problem throws a plain Error: we don't know what happened. */
+async function call<T>(path: string, { method = 'GET', body, key }: Options = {}): Promise<T> {
+  const headers = new Headers()
+  if (body) headers.set('Content-Type', 'application/json')
+  if (key) headers.set('Idempotency-Key', key)
+  const response = await fetch(path, {
+    method,
+    headers,
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   })
+  if (response.status === 204) return undefined as T
   const data = await response.json()
   if (response.ok) return data
   if (response.status < 500) throw new Refused(data.error, response.status)
   throw new Error(data.error)
 }
 
-export const getCheckout = (id: string) => call(id)
-export const payCheckout = (id: string, cardNumber: string) => call(`${id}/pay`, { card_number: cardNumber })
+/** All amounts are in kobo. */
+export type Kobo = number
+
+// The payment page
+
+export type State = 'open' | 'declined' | 'processing' | 'checking' | 'paid' | 'expired'
+
+export type Checkout = {
+  shop: string
+  amount: Kobo
+  description: string
+  return_url: string
+  state: State
+}
+
+export const getCheckout = (id: string) => call<Checkout>(`/public/checkouts/${id}`)
+export const payCheckout = (id: string, cardNumber: string) =>
+  call<Checkout>(`/public/checkouts/${id}/pay`, { method: 'POST', body: { card_number: cardNumber } })
+
+// The dashboard
+
+export type Status = 'pending' | 'unknown' | 'succeeded' | 'declined'
+
+export type Summary = {
+  shop: string
+  waiting: Kobo
+  taken: Kobo
+  succeeded: number
+  declined: number
+  open: number
+}
+
+export type Payment = {
+  id: string
+  amount: Kobo
+  status: Status
+  card: string
+  description: string
+  created_at: string
+}
+
+export type Detail = Payment & {
+  updated_at: string
+  entries: { account: string; amount: Kobo }[]
+  notifications: {
+    id: string
+    type: string
+    delivered_at: string | null
+    gave_up_at: string | null
+    tries: number
+    next_try_at: string | null
+  }[]
+}
+
+export const signIn = (apiKey: string) => call<void>('/v1/session', { method: 'POST', body: { api_key: apiKey } })
+export const signOut = () => call<void>('/v1/session', { method: 'DELETE' })
+export const getSummary = () => call<Summary>('/v1/summary')
+export const getDetail = (id: string) => call<Detail>(`/v1/payments/${id}/detail`)
+export const listPayments = (status: Status | '', before = '') =>
+  call<{ payments: Payment[]; more: boolean }>(`/v1/payments?${new URLSearchParams({ status, before })}`)
+
+export type NewLink = { amount: Kobo; description: string; return_url: string }
+
+/** Send the same key again after a lost reply, and you get the same link back. */
+export const createLink = (link: NewLink, key: string) =>
+  call<{ id: string; url: string }>('/v1/checkouts', { method: 'POST', body: link, key })
