@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"payments-platform/internal/merchants"
 	"payments-platform/internal/notify"
 	"payments-platform/internal/payments"
+	"payments-platform/web"
 )
 
 func main() {
@@ -85,7 +87,7 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	allowLocal := env("ALLOW_LOCAL_WEBHOOKS", "no") == "yes"
+	allowLocal := env("ALLOW_LOCAL_URLS", "no") == "yes"
 
 	charger := &payments.Worker{
 		Pool: pool, Log: log,
@@ -99,8 +101,9 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 		{Kind: jobs.NotifyShop, Do: notifier.Do, Pool: pool, Log: log, BorrowFor: borrowFor, IdleWait: 200 * time.Millisecond},
 	}
 	srv := &http.Server{
-		Addr:              env("ADDR", "127.0.0.1:8080"),
-		Handler:           (&api.Server{Pool: pool, Log: log, AllowLocalWebhooks: allowLocal}).Handler(),
+		Addr: env("ADDR", "127.0.0.1:8080"),
+		Handler: (&api.Server{Pool: pool, Log: log, Pages: web.Handler(), AllowLocalURLs: allowLocal,
+			PublicURL: strings.TrimRight(env("PUBLIC_URL", "http://localhost:8080"), "/")}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

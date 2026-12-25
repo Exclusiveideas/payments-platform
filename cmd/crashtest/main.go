@@ -370,7 +370,7 @@ func startApp(bin string, i int, logs io.Writer) (*exec.Cmd, error) {
 	c := exec.Command(filepath.Join(bin, "app"))
 	c.Env = append(os.Environ(),
 		"ADDR="+appAddrs[i], "DATABASE_URL="+dbURL+"?pool_max_conns=12", "BANK_URL="+bankURL,
-		"BANK_TIMEOUT=300ms", "SHOP_TIMEOUT=500ms", "JOB_BORROW=2s", "ALLOW_LOCAL_WEBHOOKS=yes") // short, so the test doesn't sit waiting
+		"BANK_TIMEOUT=300ms", "SHOP_TIMEOUT=500ms", "JOB_BORROW=2s", "ALLOW_LOCAL_URLS=yes") // short, so the test doesn't sit waiting
 	c.Stderr = logs
 	return c, c.Start()
 }
