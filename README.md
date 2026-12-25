@@ -78,6 +78,12 @@ make crash   # needs PostgreSQL installed, because it starts and crashes its own
 then compares the bank's records with our books and checks that the shop heard
 about every payment.
 
+To watch it happen, start the app with `CRASH_PAGE=yes` and open
+`localhost:8080/crash`. Anyone who visits can kill the servers and the database of
+a separate copy of the platform, then see whether the books still match. It needs
+PostgreSQL installed too. Each copy of the app would run its own show, so turn it
+on for one only.
+
 ## Where things are
 
 | Folder | Job |
@@ -85,12 +91,13 @@ about every payment.
 | `cmd/app` | Starts one app server |
 | `cmd/bank` | Starts the fake bank |
 | `cmd/crashtest` | Breaks everything, then checks the books |
+| `internal/crashlab` | A complete copy of the platform that we can break |
 | `internal/payments` | Takes a payment from pending to succeeded. **Start reading here** |
 | `internal/ledger` | The books, and the only code that records money |
 | `internal/jobs` | The to-do list |
 | `internal/checkout` | One order on our payment page |
 | `internal/dashboard` | What a shop owner sees about their payments |
-| `web` | The payment page and the dashboard, in TypeScript and React |
+| `web` | The payment page, the dashboard and the crash page, in TypeScript and React |
 | `internal/notify` | Tells shops what happened, and keeps trying |
 | `internal/bank` | How we talk to a bank |
 | `internal/api` | The web API |
