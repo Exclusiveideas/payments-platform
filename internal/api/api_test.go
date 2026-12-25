@@ -1,0 +1,76 @@
+package api_test
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"payments-platform/internal/api"
+	"payments-platform/internal/testdb"
+)
+
+func TestAPI(t *testing.T) {
+	pool := testdb.New(t)
+	_, ada, _ := testdb.Shop(t, pool)
+	_, other, _ := testdb.Shop(t, pool)
+	h := (&api.Server{Pool: pool, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}).Handler()
+
+	call := func(method, path, apiKey, idemKey, body string) (int, map[string]any) {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+apiKey)
+		r.Header.Set("Idempotency-Key", idemKey)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatalf("%s %s: %v in %q", method, path, err, w.Body)
+		}
+		return w.Code, out
+	}
+	want := func(name string, got, want int) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s: status %d, want %d", name, got, want)
+		}
+	}
+
+	good := `{"amount": 1000000, "card_number": "4242 4242 4242 4242"}`
+	code, first := call("POST", "/v1/payments", ada, "order-1", good)
+	want("create", code, http.StatusCreated)
+	code, again := call("POST", "/v1/payments", ada, "order-1", good)
+	want("create again", code, http.StatusOK)
+	if first["id"] != again["id"] {
+		t.Errorf("same key made two payments: %v and %v", first["id"], again["id"])
+	}
+	code, theirs := call("POST", "/v1/payments", other, "order-1", good)
+	want("another shop, same key", code, http.StatusCreated)
+	if theirs["id"] == first["id"] {
+		t.Error("two shops share a payment")
+	}
+
+	path := "/v1/payments/" + first["id"].(string)
+	code, _ = call("GET", path, ada, "", "")
+	want("read own payment", code, http.StatusOK)
+	code, _ = call("GET", path, other, "", "")
+	want("read another shop's payment", code, http.StatusNotFound)
+	code, _ = call("GET", path, "sk_test_wrong", "", "")
+	want("wrong API key", code, http.StatusUnauthorized)
+	code, _ = call("POST", "/v1/payments", ada, "", good)
+	want("no idempotency key", code, http.StatusBadRequest)
+	code, _ = call("POST", "/v1/payments", ada, "x", `{"amount": 10.5}`)
+	want("fraction of a kobo", code, http.StatusBadRequest)
+	code, _ = call("GET", "/v1/balance", ada, "", "")
+	want("balance", code, http.StatusOK)
+
+	// A refused card number must not come back in the reply.
+	code, out := call("POST", "/v1/payments", ada, "y", `{"amount": 1000000, "card_number": "4111111111111111"}`)
+	want("real-looking card", code, http.StatusUnprocessableEntity)
+	if strings.Contains(out["error"].(string), "4111") {
+		t.Error("the error repeats the card number")
+	}
+}

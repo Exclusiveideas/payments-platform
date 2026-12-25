@@ -1,0 +1,144 @@
+// Command app runs one app server: the API plus the background workers.
+// Run several copies against the same database, and any copy can finish what
+// another one started.
+//
+//	app                          start a server
+//	app create-shop "Ada's Shop" add a shop and print its API key
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"payments-platform/internal/api"
+	"payments-platform/internal/bank"
+	"payments-platform/internal/db"
+	"payments-platform/internal/ledger"
+	"payments-platform/internal/merchants"
+	"payments-platform/internal/payments"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	// ctx is cancelled on Ctrl+C or when the host asks us to stop.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := db.Open(ctx, env("DATABASE_URL", "postgres://postgres:postgres@127.0.0.1:5432/payments"))
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	if len(os.Args) == 3 && os.Args[1] == "create-shop" {
+		_, key, err := merchants.Create(ctx, pool, os.Args[2])
+		if err != nil {
+			return err
+		}
+		fmt.Println(key)
+		return nil
+	}
+	if len(os.Args) > 1 {
+		return errors.New(`usage: app, or app create-shop "name"`)
+	}
+	return serve(ctx, pool)
+}
+
+func serve(ctx context.Context, pool *pgxpool.Pool) error {
+	bankTimeout, err := time.ParseDuration(env("BANK_TIMEOUT", "5s"))
+	if err != nil {
+		return fmt.Errorf("BANK_TIMEOUT: %w", err)
+	}
+	borrowFor, err := time.ParseDuration(env("JOB_BORROW", "20s"))
+	if err != nil {
+		return fmt.Errorf("JOB_BORROW: %w", err)
+	}
+	workers, err := strconv.Atoi(env("WORKERS", "10"))
+	if err != nil {
+		return fmt.Errorf("WORKERS: %w", err)
+	}
+	if borrowFor <= bankTimeout {
+		return errors.New("JOB_BORROW must be longer than BANK_TIMEOUT")
+	}
+
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	worker := &payments.Worker{
+		Pool:      pool,
+		Bank:      bank.NewClient(env("BANK_URL", "http://127.0.0.1:9000"), bankTimeout),
+		Log:       log,
+		BorrowFor: borrowFor,
+		IdleWait:  100 * time.Millisecond,
+	}
+	srv := &http.Server{
+		Addr:              env("ADDR", "127.0.0.1:8080"),
+		Handler:           (&api.Server{Pool: pool, Log: log}).Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+	}
+
+	// If the web server can't start, cancel also stops the background work.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var background sync.WaitGroup
+	background.Go(func() { worker.Run(ctx, workers) })
+	background.Go(func() { addUpBusyAccounts(ctx, pool, log) })
+
+	failed := make(chan error, 1)
+	go func() {
+		log.Info("listening", "addr", srv.Addr)
+		failed <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err = <-failed:
+	case <-ctx.Done():
+		log.Info("stopping: finishing current work")
+		stopCtx, done := context.WithTimeout(context.Background(), 10*time.Second)
+		defer done()
+		err = srv.Shutdown(stopCtx)
+	}
+	cancel()
+	background.Wait()
+	return err
+}
+
+func addUpBusyAccounts(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if err := ledger.AddUpBusyAccounts(ctx, pool); err != nil && ctx.Err() == nil {
+				log.Error("add up busy accounts", "error", err)
+			}
+		}
+	}
+}
+
+func env(name, fallback string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return fallback
+}

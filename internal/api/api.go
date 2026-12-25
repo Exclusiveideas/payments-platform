@@ -1,0 +1,159 @@
+// Package api is the web API that shops use.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"payments-platform/internal/ledger"
+	"payments-platform/internal/merchants"
+	"payments-platform/internal/payments"
+)
+
+// Server answers API requests.
+type Server struct {
+	Pool *pgxpool.Pool
+	Log  *slog.Logger
+}
+
+// Handler returns all the routes.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", s.health)
+	mux.HandleFunc("POST /v1/payments", s.withShop(s.createPayment))
+	mux.HandleFunc("GET /v1/payments/{id}", s.withShop(s.getPayment))
+	mux.HandleFunc("GET /v1/balance", s.withShop(s.getBalance))
+	return mux
+}
+
+type shopHandler func(w http.ResponseWriter, r *http.Request, merchantID int64)
+
+// withShop checks the API key and passes on which shop is calling.
+func (s *Server) withShop(next shopHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok {
+			s.fail(w, r, merchants.ErrBadKey)
+			return
+		}
+		id, err := merchants.ByAPIKey(r.Context(), s.Pool, key)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		next(w, r, id)
+	}
+}
+
+type paymentJSON struct {
+	ID        string          `json:"id"`
+	Amount    ledger.Kobo     `json:"amount"` // in kobo
+	Status    payments.Status `json:"status"`
+	CreatedAt time.Time       `json:"created_at"`
+}
+
+func toJSON(p payments.Payment) paymentJSON {
+	return paymentJSON{ID: p.ID, Amount: p.Amount, Status: p.Status, CreatedAt: p.CreatedAt}
+}
+
+func (s *Server) createPayment(w http.ResponseWriter, r *http.Request, merchantID int64) {
+	var body struct {
+		Amount     ledger.Kobo `json:"amount"`
+		CardNumber string      `json:"card_number"`
+	}
+	in := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000))
+	in.DisallowUnknownFields()
+	if err := in.Decode(&body); err != nil {
+		// Don't repeat the decoder's message: it could quote a card number.
+		s.send(w, http.StatusBadRequest, errorJSON{"the body must be JSON with amount and card_number"})
+		return
+	}
+	p, created, err := payments.Create(r.Context(), s.Pool, payments.NewPayment{
+		MerchantID:     merchantID,
+		IdempotencyKey: r.Header.Get("Idempotency-Key"),
+		Amount:         body.Amount,
+		CardNumber:     strings.ReplaceAll(body.CardNumber, " ", ""),
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	s.send(w, status, toJSON(p))
+}
+
+func (s *Server) getPayment(w http.ResponseWriter, r *http.Request, merchantID int64) {
+	p, err := payments.Get(r.Context(), s.Pool, merchantID, r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.send(w, http.StatusOK, toJSON(p))
+}
+
+func (s *Server) getBalance(w http.ResponseWriter, r *http.Request, merchantID int64) {
+	account, err := ledger.ShopAccount(r.Context(), s.Pool, merchantID, ledger.ShopWaiting)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	waiting, err := ledger.Balance(r.Context(), s.Pool, account)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.send(w, http.StatusOK, map[string]ledger.Kobo{"waiting": waiting})
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+	defer cancel()
+	if err := s.Pool.Ping(ctx); err != nil {
+		s.send(w, http.StatusServiceUnavailable, errorJSON{"database unavailable"})
+		return
+	}
+	s.send(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+type errorJSON struct {
+	Error string `json:"error"`
+}
+
+// userErrors are safe to show, with the HTTP status for each.
+var userErrors = map[error]int{
+	merchants.ErrBadKey:   http.StatusUnauthorized,
+	payments.ErrNotFound:  http.StatusNotFound,
+	payments.ErrKey:       http.StatusBadRequest,
+	payments.ErrAmount:    http.StatusUnprocessableEntity,
+	payments.ErrCard:      http.StatusUnprocessableEntity,
+	payments.ErrKeyReused: http.StatusUnprocessableEntity,
+}
+
+// fail sends an error. Anything unexpected is logged, and the caller only learns
+// that something went wrong. Retrying is safe because of the idempotency key.
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	for known, status := range userErrors {
+		if errors.Is(err, known) {
+			s.send(w, status, errorJSON{known.Error()})
+			return
+		}
+	}
+	s.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+	s.send(w, http.StatusServiceUnavailable, errorJSON{"something went wrong, please try again"})
+}
+
+func (s *Server) send(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v) // the caller hung up: nothing to do
+}

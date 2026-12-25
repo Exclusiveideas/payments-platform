@@ -1,0 +1,8 @@
+version: "2"
+linters:
+  settings:
+    errcheck:
+      # A failed Close after reading, or while shutting down, changes nothing for us.
+      exclude-functions:
+        - (io.Closer).Close
+        - (*os.File).Close
