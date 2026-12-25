@@ -24,8 +24,10 @@ import (
 	"payments-platform/internal/api"
 	"payments-platform/internal/bank"
 	"payments-platform/internal/db"
+	"payments-platform/internal/jobs"
 	"payments-platform/internal/ledger"
 	"payments-platform/internal/merchants"
+	"payments-platform/internal/notify"
 	"payments-platform/internal/payments"
 )
 
@@ -66,6 +68,10 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return fmt.Errorf("BANK_TIMEOUT: %w", err)
 	}
+	shopTimeout, err := time.ParseDuration(env("SHOP_TIMEOUT", "10s"))
+	if err != nil {
+		return fmt.Errorf("SHOP_TIMEOUT: %w", err)
+	}
 	borrowFor, err := time.ParseDuration(env("JOB_BORROW", "20s"))
 	if err != nil {
 		return fmt.Errorf("JOB_BORROW: %w", err)
@@ -74,21 +80,27 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return fmt.Errorf("WORKERS: %w", err)
 	}
-	if borrowFor <= bankTimeout {
-		return errors.New("JOB_BORROW must be longer than BANK_TIMEOUT")
+	if borrowFor <= max(bankTimeout, shopTimeout) {
+		return errors.New("JOB_BORROW must be longer than BANK_TIMEOUT and SHOP_TIMEOUT")
 	}
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	worker := &payments.Worker{
-		Pool:      pool,
-		Bank:      bank.NewClient(env("BANK_URL", "http://127.0.0.1:9000"), bankTimeout),
-		Log:       log,
-		BorrowFor: borrowFor,
-		IdleWait:  100 * time.Millisecond,
+	allowLocal := env("ALLOW_LOCAL_WEBHOOKS", "no") == "yes"
+
+	charger := &payments.Worker{
+		Pool: pool, Log: log,
+		Bank: bank.NewClient(env("BANK_URL", "http://127.0.0.1:9000"), bankTimeout),
+	}
+	notifier := notify.NewSender(pool, log, shopTimeout, allowLocal)
+	// Each kind of job gets its own workers, so a shop with a slow server can
+	// hold up notifications but never payments.
+	runners := []*jobs.Runner{
+		{Kind: jobs.ChargePayment, Do: charger.Do, Pool: pool, Log: log, BorrowFor: borrowFor, IdleWait: 100 * time.Millisecond},
+		{Kind: jobs.NotifyShop, Do: notifier.Do, Pool: pool, Log: log, BorrowFor: borrowFor, IdleWait: 200 * time.Millisecond},
 	}
 	srv := &http.Server{
 		Addr:              env("ADDR", "127.0.0.1:8080"),
-		Handler:           (&api.Server{Pool: pool, Log: log}).Handler(),
+		Handler:           (&api.Server{Pool: pool, Log: log, AllowLocalWebhooks: allowLocal}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
@@ -99,7 +111,9 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 	defer cancel()
 
 	var background sync.WaitGroup
-	background.Go(func() { worker.Run(ctx, workers) })
+	for _, r := range runners {
+		background.Go(func() { r.Run(ctx, workers) })
+	}
 	background.Go(func() { addUpBusyAccounts(ctx, pool, log) })
 
 	failed := make(chan error, 1)

@@ -67,6 +67,14 @@ func TestAPI(t *testing.T) {
 	code, _ = call("GET", "/v1/balance", ada, "", "")
 	want("balance", code, http.StatusOK)
 
+	code, hook := call("PUT", "/v1/webhook", ada, "", `{"url": "https://shop.example/hook"}`)
+	want("set webhook", code, http.StatusOK)
+	if secret, _ := hook["secret"].(string); !strings.HasPrefix(secret, "whsec_") {
+		t.Errorf("webhook secret = %q", secret)
+	}
+	code, _ = call("PUT", "/v1/webhook", ada, "", `{"url": "http://127.0.0.1:5432"}`)
+	want("private webhook", code, http.StatusUnprocessableEntity)
+
 	// A refused card number must not come back in the reply.
 	code, out := call("POST", "/v1/payments", ada, "y", `{"amount": 1000000, "card_number": "4111111111111111"}`)
 	want("real-looking card", code, http.StatusUnprocessableEntity)
