@@ -58,9 +58,14 @@ export default function CheckoutPage({ id }: { id: string }) {
   return (
     <div className="page">
       <aside>
-        <p className="shop">{checkout.shop}</p>
-        <p className="amount">{money(checkout.amount)}</p>
-        <p>{checkout.description}</p>
+        <div className={checkout.state === 'paid' ? 'bill paid' : 'bill'}>
+          <p className="shop">{checkout.shop}</p>
+          <p>{checkout.description}</p>
+          <p className="total">
+            {checkout.state === 'paid' ? 'Paid' : 'To pay'}
+            <b>{money(checkout.amount)}</b>
+          </p>
+        </div>
       </aside>
       <main>
         <div className="panel">
@@ -105,7 +110,10 @@ function Panel({ id, checkout, onChange, onLost }: PanelProps) {
         <Status title="Payment complete">
           You paid {checkout.shop} {money(checkout.amount)}.
           <a className="button" href={checkout.return_url}>
-            Back to {checkout.shop}
+            {/* Only the demo shop lives on our own site. */}
+            {checkout.return_url.startsWith(location.origin + '/')
+              ? 'See it arrive at the shop'
+              : `Back to ${checkout.shop}`}
           </a>
         </Status>
       )

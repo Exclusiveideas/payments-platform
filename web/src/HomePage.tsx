@@ -1,10 +1,9 @@
-import '@fontsource-variable/archivo'
-import '@fontsource-variable/spline-sans-mono'
 import { useEffect, useRef, useState } from 'react'
-import { getPlug, getSite, openDemo, openPlug, pullPlug, Refused, type PlugState, type Site } from './api'
+import { getPlug, getSite, openPlug, pullPlug, Refused, type PlugState, type Site } from './api'
 import './home.css'
 import { Bank, Books, Phone, Servers, Socket } from './pictures'
 import { sentence } from './text'
+import Top from './Top'
 
 const price = '₦24,500'
 
@@ -206,14 +205,6 @@ export default function HomePage() {
     }
   }
 
-  async function checkout() {
-    try {
-      location.assign((await openDemo()).url)
-    } catch (error) {
-      setProblem(error instanceof Refused ? sentence(error.message) : "We couldn't reach the server. Try again.")
-    }
-  }
-
   const [title, text] = words(step, plug)
   const charged = Boolean(plug?.charges)
   const again = (plug?.asked ?? 0) > 1 && step !== 'going' && step !== 'waiting'
@@ -223,14 +214,7 @@ export default function HomePage() {
 
   return (
     <div className={`plug-page ${lost ? 'dark' : ''} ${pulled ? 'pulled' : ''}`}>
-      <header>
-        <a href="https://muftau.dev">Muftau Jimoh</a>
-        <nav aria-label="Also here">
-          {site?.crash && <a href="/crash">The market</a>}
-          {site?.demo && <button onClick={checkout}>Checkout</button>}
-          <a href="/dashboard">Shop sign-in</a>
-        </nav>
-      </header>
+      <Top site={site} />
       <main>
         <div className="say" aria-live="polite">
           <h1>{title}</h1>
@@ -425,6 +409,9 @@ function Receipt({ plug, onAgain }: { plug: PlugState; onAgain: () => void }) {
           </a>
         </>
       )}
+      <a className="more" href="/how">
+        See how it works
+      </a>
     </dialog>
   )
 }
@@ -461,8 +448,7 @@ function Plug({ live, pulled, onPull }: { live: boolean; pulled: boolean; onPull
     draw()
     const watch = new ResizeObserver(draw)
     // Any of these changing size can move the plug or the server.
-    for (const part of document.querySelectorAll('.plug-page, .plug-page > header, .line, .base, .small'))
-      watch.observe(part)
+    for (const part of document.querySelectorAll('.plug-page, .top, .line, .base, .small')) watch.observe(part)
     return () => watch.disconnect()
   }, [pulled])
 

@@ -1,11 +1,5 @@
 .plug-page {
-  --wall: #ffc51f;
-  --floor: #f2a900;
-  --ink: #17130a;
   --paper: #fffdf5;
-  --red: #c8201a;
-  --blue: #1c46e8;
-  color-scheme: light;
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -33,35 +27,6 @@
 }
 .plug-page :focus-visible {
   outline-color: var(--ink);
-}
-.plug-page > header {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0 24px;
-  padding-top: 8px;
-}
-.plug-page > header nav {
-  display: flex;
-  gap: 4px 22px;
-}
-.plug-page > header a,
-.plug-page > header button {
-  display: inline-grid;
-  align-items: center;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font-weight: 600;
-  font-size: 16px;
-  text-decoration: none;
-}
-.plug-page > header a:hover,
-.plug-page > header button:hover {
-  text-decoration: underline;
 }
 .plug-page main {
   position: relative;
@@ -269,7 +234,7 @@
   font-weight: 700;
 }
 .track .bad::before {
-  background: var(--red);
+  background: var(--stop);
   opacity: 1;
 }
 .track i {
@@ -283,7 +248,7 @@
 }
 .track i.cut {
   background: var(--paper);
-  box-shadow: 0 0 0 2.5px var(--red);
+  box-shadow: 0 0 0 2.5px var(--stop);
 }
 .plug-page .small {
   position: relative;
@@ -379,6 +344,16 @@
   width: 100%;
   margin-top: 10px;
 }
+.plug-page dialog .more {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  margin: 8px 0 -14px;
+  color: inherit;
+  font:
+    600 16px 'Archivo Variable',
+    sans-serif;
+}
 .plug-page dialog .alt {
   background: none;
   box-shadow: inset 0 0 0 2.5px #17130a;
@@ -386,26 +361,24 @@
 }
 
 @media (max-width: 620px) {
-  .plug-page > header {
-    gap: 0;
-  }
-  .plug-page > header a,
-  .plug-page > header button {
-    font-size: 14px;
-  }
-  .plug-page > header nav {
-    gap: 13px;
-  }
   .say {
-    height: 218px;
+    height: 212px;
+  }
+  /* The timeline gets the full width, under the button and the plug. */
+  .base > div {
+    display: contents;
+  }
+  .act {
+    margin: 0;
   }
   .track {
+    order: 1;
+    grid-column: 1 / -1;
+    margin-top: 26px;
     font-size: 13px;
   }
-  .track span:not(.bad) {
-    color: transparent;
-    height: 80px;
-    overflow: hidden;
+  .plug-page .small {
+    margin-right: 0;
   }
   .socket span {
     right: auto;

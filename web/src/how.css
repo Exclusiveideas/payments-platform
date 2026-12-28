@@ -1,0 +1,258 @@
+.how {
+  --edge: max(16px, calc(50vw - 480px));
+  overflow-wrap: break-word;
+}
+.how .hero {
+  padding: 0 var(--edge) clamp(28px, 5vw, 52px);
+  background: var(--wall);
+}
+.how .hero .top {
+  margin-inline: calc(var(--edge) * -1 + max(16px, 50vw - 600px));
+}
+.how h1 {
+  max-width: 17ch;
+  margin: clamp(20px, 5vw, 52px) 0 16px;
+  font-size: clamp(34px, 6vw, 68px);
+  line-height: 1;
+  text-wrap: balance;
+}
+.how .hero > p {
+  max-width: 60ch;
+  font-size: clamp(17px, 1.7vw, 20px);
+}
+.how main {
+  display: grid;
+  gap: clamp(48px, 7vw, 84px);
+  padding: clamp(28px, 4vw, 44px) var(--edge) 64px;
+}
+.how section {
+  min-width: 0;
+}
+.how section > h2 {
+  margin: 0 0 12px;
+  font-size: clamp(25px, 3vw, 36px);
+  line-height: 1.08;
+  text-wrap: balance;
+}
+.how section > p {
+  max-width: 64ch;
+  margin-bottom: 14px;
+}
+.how a {
+  color: inherit;
+}
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Four lanes, each with a line down its middle. */
+.path {
+  --lane: rgb(23 19 10 / 0.22);
+  position: relative;
+  display: grid;
+  gap: 18px;
+  padding-bottom: 12px;
+  background: linear-gradient(var(--lane), var(--lane)) 12.5% 0 / 0 0 no-repeat;
+}
+.path::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 44px 12.5% 0;
+  background: repeating-linear-gradient(90deg, var(--lane) 0 2px, transparent 2px calc((100% - 2px) / 3));
+}
+.lanes {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding-block: 8px;
+  background: var(--bg);
+  font-size: clamp(14px, 1.7vw, 19px);
+  text-align: center;
+}
+.arrow {
+  position: relative;
+  padding: 0 4px 9px;
+  border-bottom: 3px solid var(--ink);
+  font-weight: 600;
+  font-size: clamp(14px, 1.5vw, 16px);
+  line-height: 1.25;
+  text-align: center;
+}
+.arrow::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -8.5px;
+  border: 7px solid transparent;
+  border-left: 12px solid var(--ink);
+  border-right: 0;
+}
+.arrow.back::after {
+  right: auto;
+  left: 0;
+  scale: -1 1;
+}
+.span12 {
+  margin-inline: 12.5% 62.5%;
+}
+.span23 {
+  margin-inline: 37.5%;
+}
+.span24 {
+  margin-inline: 37.5% 12.5%;
+}
+.together {
+  display: grid;
+  gap: 14px;
+  padding-block: 12px 20px;
+  border-radius: 12px;
+  background: rgb(28 70 232 / 0.1);
+}
+.together > b {
+  color: var(--blue);
+  text-align: center;
+}
+.cut {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 4px 28px;
+  align-items: baseline;
+  margin-block: 6px;
+  padding: 16px clamp(16px, 2.5vw, 26px);
+  border-radius: 12px;
+  background: var(--ink);
+  color: #fff3cf;
+}
+.cut h2 {
+  margin: 0;
+  font-size: clamp(19px, 2vw, 23px);
+  line-height: 1.12;
+}
+.cut.worst {
+  background: var(--stop);
+  color: #fff;
+}
+
+.how pre {
+  margin: 0;
+  padding: 20px 22px;
+  border-radius: 12px;
+  overflow-x: auto;
+  background: var(--ink);
+  color: #fff3cf;
+  tab-size: 4;
+}
+.how code {
+  font:
+    500 14px/1.65 'Spline Sans Mono Variable',
+    monospace;
+}
+.how pre i {
+  color: #ffc51f;
+  font-style: normal;
+}
+.how pre mark {
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: var(--stop);
+  color: #fff;
+}
+.rules,
+.choices {
+  display: grid;
+  margin: 0;
+}
+.rules > div,
+.choices > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 4px 32px;
+  align-items: baseline;
+  padding-block: 14px;
+  border-top: 2px solid var(--ink);
+}
+.rules dt,
+.choices dt {
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 1.3;
+}
+.rules dd,
+.choices dd {
+  margin: 0;
+}
+
+.how .proof {
+  margin-inline: calc(var(--edge) * -1);
+  padding: clamp(36px, 5vw, 60px) var(--edge);
+  background: var(--wall);
+}
+.proof dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px clamp(28px, 6vw, 72px);
+  margin: 20px 0 22px;
+}
+.proof dl div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+.proof dt {
+  font-weight: 600;
+}
+.proof dd {
+  margin: 0;
+  font-weight: 800;
+  font-size: clamp(44px, 6.5vw, 76px);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.how footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+  padding: 36px var(--edge) 48px;
+  background: var(--floor);
+}
+.how footer a {
+  display: inline-grid;
+  align-items: center;
+  min-height: 52px;
+  font-weight: 700;
+}
+.how footer .go {
+  padding: 0 26px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  text-decoration: none;
+}
+
+@media (max-width: 620px) {
+  .cut {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Narrow lanes: the words may be wider than their arrow. */
+  .arrow {
+    padding-inline: 0;
+  }
+  .span12 {
+    margin-right: 50%;
+    border-image: linear-gradient(90deg, var(--ink) 66.6%, transparent 0) 1;
+  }
+  .span12::after {
+    right: 33.4%;
+  }
+  .span23 {
+    margin-inline: 30% 25%;
+  }
+}

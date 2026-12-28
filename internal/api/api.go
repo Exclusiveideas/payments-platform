@@ -61,10 +61,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /public/site", s.site)
 	if s.DemoShop != 0 {
 		mux.HandleFunc("POST /public/demo", s.openDemo)
+		mux.HandleFunc("POST /public/demo/dashboard", s.lookAround)
 	}
 	mux.Handle("GET /{$}", s.Pages)
 	mux.Handle("GET /pay/{id}", s.Pages)
 	mux.Handle("GET /dashboard", s.Pages)
+	mux.Handle("GET /how", s.Pages)
+	mux.Handle("GET /icon.svg", s.Pages)
+	mux.Handle("GET /share.png", s.Pages)
 	mux.Handle("GET /assets/", s.Pages)
 	if s.Crash != nil {
 		mux.Handle("GET /crash", s.Pages)
@@ -86,11 +90,17 @@ type shopHandler func(w http.ResponseWriter, r *http.Request, merchantID int64)
 
 // withShop works out which shop is calling and passes it on. A shop's server
 // sends its API key. The dashboard sends the cookie it got from signing in.
+// Visitors to the demo shop may look at everything and change nothing.
 func (s *Server) withShop(next shopHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := int64(0), merchants.ErrBadKey
 		if key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 			id, err = merchants.ByAPIKey(r.Context(), s.Pool, key)
+		} else if s.isVisitor(r) {
+			id, err = s.DemoShop, nil
+			if r.Method != http.MethodGet {
+				err = errOnlyLooking
+			}
 		} else if c, noCookie := r.Cookie(sessionCookie); noCookie == nil {
 			id, err = merchants.BySession(r.Context(), s.Pool, c.Value)
 		}
@@ -226,7 +236,8 @@ var userErrors = map[error]int{
 	crashlab.ErrPlugsBusy:   http.StatusTooManyRequests,
 	crashlab.ErrNoPlug:      http.StatusNotFound,
 
-	errDemoBusy: http.StatusTooManyRequests,
+	errDemoBusy:    http.StatusTooManyRequests,
+	errOnlyLooking: http.StatusForbidden,
 
 	checkout.ErrNotFound:    http.StatusNotFound,
 	checkout.ErrExpired:     http.StatusGone,

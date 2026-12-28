@@ -7,56 +7,82 @@ aside {
   display: grid;
   align-content: center;
   justify-items: end;
-  gap: 10px;
-  padding: 40px clamp(24px, 6vw, 88px);
-  background: var(--blue);
-  color: #fff;
-  overflow-wrap: anywhere;
+  padding: 40px clamp(20px, 6vw, 88px);
+  background: linear-gradient(var(--wall) 60%, var(--floor) 0);
 }
-aside p {
-  width: min(100%, 340px);
+/* A paper bill, with a torn edge at the bottom. */
+.bill {
+  --tooth: 14px;
+  position: relative;
+  display: grid;
+  gap: 4px;
+  width: min(100%, 360px);
+  padding: 30px 26px calc(34px + var(--tooth));
+  background: var(--bg);
+  overflow-wrap: anywhere;
+  font:
+    500 16px/1.5 'Spline Sans Mono Variable',
+    monospace;
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth)) no-repeat,
+    conic-gradient(from -45deg at bottom, #000 90deg, #0000 0) bottom / calc(var(--tooth) * 2) var(--tooth) repeat-x;
 }
 .shop {
-  font-weight: 600;
+  font:
+    800 27px/1.1 'Archivo Variable',
+    sans-serif;
 }
-.amount {
-  font-size: clamp(38px, 4.6vw, 56px);
+.total {
+  display: grid;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 2px dashed var(--line);
 }
-main {
+.total b {
+  font:
+    800 clamp(34px, 3.6vw, 46px) / 1.1 'Archivo Variable',
+    sans-serif;
+}
+.paid .total b {
+  color: var(--blue);
+}
+.page main,
+.message {
   display: grid;
   align-content: center;
   gap: 28px;
-  padding: 40px clamp(24px, 6vw, 88px);
+  padding: 40px clamp(20px, 6vw, 88px);
 }
 .panel {
   width: min(100%, 420px);
 }
 .test {
   color: var(--quiet);
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .cards {
   display: grid;
-  gap: 6px;
-  margin-top: 12px;
-  color: var(--quiet);
-  font-size: 15px;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 16px;
 }
 .cards button {
-  min-height: 44px;
-  padding: 0 14px;
+  min-height: 46px;
+  padding: 0 16px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 10px;
   background: var(--zone);
   color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
+.cards button:hover {
+  background: var(--wall);
+}
 .cards span {
-  color: var(--link);
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
@@ -65,10 +91,10 @@ main {
   justify-items: center;
 }
 .spinner {
-  width: 36px;
-  height: 36px;
-  border: 4px solid var(--zone);
-  border-top-color: var(--blue);
+  width: 40px;
+  height: 40px;
+  border: 6px solid var(--zone);
+  border-top-color: var(--floor);
   border-radius: 50%;
   animation: spin 0.9s linear infinite;
 }
@@ -90,9 +116,17 @@ main {
   }
   aside {
     justify-items: start;
-    padding-block: 28px;
+    padding-block: 20px;
   }
-  main {
+  .bill {
+    width: 100%;
+    padding: 20px 20px calc(16px + var(--tooth));
+  }
+  .total {
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+  .page main {
     align-content: start;
     padding-block: 28px;
   }
