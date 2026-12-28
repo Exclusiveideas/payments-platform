@@ -46,6 +46,12 @@ aside {
 .paid .total b {
   color: var(--blue);
 }
+.back {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+}
 .page main,
 .message {
   display: grid;

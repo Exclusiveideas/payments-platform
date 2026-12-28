@@ -12,6 +12,7 @@ import (
 
 	"payments-platform/internal/ledger"
 	"payments-platform/internal/payments"
+	"payments-platform/internal/refunds"
 )
 
 // PageSize is how many payments List returns at a time.
@@ -57,10 +58,17 @@ type Payment struct {
 	Card        string          `json:"card"`
 	Description string          `json:"description"` // empty for payments made through the API
 	CreatedAt   time.Time       `json:"created_at"`
+	Refunded    ledger.Kobo     `json:"refunded"`
+	Refunding   ledger.Kobo     `json:"refunding"` // the bank hasn't confirmed it yet
 }
 
-const paymentColumns = `p.id, p.amount, p.status, p.card, coalesce(c.description, ''), p.created_at
-	from payments p left join checkouts c on c.id = p.checkout_id`
+const paymentColumns = `p.id, p.amount, p.status, p.card, coalesce(c.description, ''), p.created_at,
+	back.refunded, back.refunding
+	from payments p left join checkouts c on c.id = p.checkout_id
+	cross join lateral (
+		select coalesce(sum(r.amount) filter (where r.status = 'succeeded'), 0)::bigint as refunded,
+			coalesce(sum(r.amount) filter (where r.status <> 'succeeded'), 0)::bigint as refunding
+		from refunds r where r.payment_id = p.id) back`
 
 // List returns a shop's newest payments. To get the next page, pass the id of
 // the last payment on this one as before. Unlike page numbers, that never
@@ -96,12 +104,21 @@ type Notification struct {
 	NextTryAt   *time.Time `json:"next_try_at"`
 }
 
+// Refund is money going back to the customer.
+type Refund struct {
+	ID        string         `json:"id"`
+	Amount    ledger.Kobo    `json:"amount"`
+	Status    refunds.Status `json:"status"`
+	UpdatedAt time.Time      `json:"updated_at"`
+}
+
 // Detail is everything about one payment.
 type Detail struct {
 	Payment
 	UpdatedAt     time.Time      `json:"updated_at"`
-	Entries       []Entry        `json:"entries"`
+	Entries       []Entry        `json:"entries"` // of the payment, not its refunds
 	Notifications []Notification `json:"notifications"`
+	Refunds       []Refund       `json:"refunds"`
 }
 
 // Get returns one of a shop's payments. Another shop's payment is "not found".
@@ -111,7 +128,7 @@ func Get(ctx context.Context, pool *pgxpool.Pool, merchantID int64, id string) (
 	err = pgx.BeginTxFunc(ctx, pool, snapshot, func(tx pgx.Tx) error {
 		p := &d.Payment
 		err := tx.QueryRow(ctx, `select `+paymentColumns+` where p.id = $1 and p.merchant_id = $2`, id, merchantID).
-			Scan(&p.ID, &p.Amount, &p.Status, &p.Card, &p.Description, &p.CreatedAt)
+			Scan(&p.ID, &p.Amount, &p.Status, &p.Card, &p.Description, &p.CreatedAt, &p.Refunded, &p.Refunding)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return payments.ErrNotFound
 		}
@@ -126,7 +143,7 @@ func Get(ctx context.Context, pool *pgxpool.Pool, merchantID int64, id string) (
 			select a.kind, e.amount from entries e
 			join transfers t on t.id = e.transfer_id
 			join accounts a on a.id = e.account_id
-			where t.payment_id = $1 order by e.id`, id)
+			where t.payment_id = $1 and t.refund_id is null order by e.id`, id)
 		if err != nil {
 			return err
 		}
@@ -138,11 +155,21 @@ func Get(ctx context.Context, pool *pgxpool.Pool, merchantID int64, id string) (
 			select n.id, n.type, n.delivered_at, n.gave_up_at, coalesce(j.attempts, 0), j.run_at
 			from notifications n
 			left join jobs j on j.payment_id = n.payment_id and j.kind = 'notify_shop'
+				and j.refund_id is not distinct from n.refund_id
 			where n.payment_id = $1 order by n.created_at`, id)
 		if err != nil {
 			return err
 		}
-		d.Notifications, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Notification])
+		if d.Notifications, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Notification]); err != nil {
+			return err
+		}
+
+		rows, err = tx.Query(ctx, `
+			select id, amount, status, updated_at from refunds where payment_id = $1 order by created_at`, id)
+		if err != nil {
+			return err
+		}
+		d.Refunds, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Refund])
 		return err
 	})
 	return d, err

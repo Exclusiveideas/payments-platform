@@ -38,6 +38,9 @@
   max-width: 64ch;
   margin-bottom: 14px;
 }
+.how section > .after {
+  margin: 14px 0 0;
+}
 .how a {
   color: inherit;
 }

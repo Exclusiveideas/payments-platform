@@ -287,7 +287,8 @@ func (p *Plugs) play(v *plug, database string) error {
 				}
 			default:
 			}
-			sent = postOrder(ctx, client, addr, p.apiKey, "order-1", plugAmount, goodCard) == nil
+			_, err := postOrder(ctx, client, addr, p.apiKey, "order-1", plugAmount, goodCard)
+			sent = err == nil
 		}
 		v.mu.Lock()
 		v.look(ctx)

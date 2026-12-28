@@ -22,12 +22,18 @@ import (
 func amountOf(order int) int64  { return 1_000_000 + int64(order) }
 func isDeclined(order int) bool { return order%10 == 0 }
 
+// Every fourth order or so is refunded. The shop asks for the same amount twice,
+// as two separate refunds. Both are more than half, so only one of them can fit.
+func isRefunded(order int) bool { return order%4 == 3 }
+func refundOf(order int) int64  { return 600_000 + int64(order) }
+
 // SendOrders acts as the shoppers. A shopper keeps retrying until we say yes,
-// and every fifth order is sent twice at the same moment.
+// and every fifth order is sent twice at the same moment. It also acts as the
+// shop, which refunds some orders as soon as they are paid.
 func (l *Lab) SendOrders(ctx context.Context) (resends int64, err error) {
 	client := &http.Client{Timeout: time.Second}
 	var next, again atomic.Int64
-	var wg sync.WaitGroup
+	var wg, refunds sync.WaitGroup
 	for range l.opts.Shoppers {
 		wg.Go(func() {
 			for ctx.Err() == nil {
@@ -37,18 +43,26 @@ func (l *Lab) SendOrders(ctx context.Context) (resends int64, err error) {
 				}
 				var taps sync.WaitGroup
 				if order%5 == 0 {
-					taps.Go(func() { _ = l.sendOrder(ctx, client, order) })
+					taps.Go(func() { _, _ = l.sendOrder(ctx, client, order) })
 				}
-				for l.sendOrder(ctx, client, order) != nil && ctx.Err() == nil {
+				payment, err := l.sendOrder(ctx, client, order)
+				for err != nil && ctx.Err() == nil {
 					again.Add(1)
 					time.Sleep(50 * time.Millisecond)
+					payment, err = l.sendOrder(ctx, client, order)
 				}
 				taps.Wait()
+				if isRefunded(order) {
+					for _, key := range []string{"a", "b"} {
+						refunds.Go(func() { l.sendRefund(ctx, client, order, payment, key) })
+					}
+				}
 				time.Sleep(rand.N(l.opts.Pause))
 			}
 		})
 	}
 	wg.Wait()
+	refunds.Wait()
 	return again.Load(), ctx.Err()
 }
 
@@ -57,33 +71,55 @@ const (
 	declinedCard = "4000000000000002"
 )
 
-func (l *Lab) sendOrder(ctx context.Context, client *http.Client, order int) error {
+func (l *Lab) sendOrder(ctx context.Context, client *http.Client, order int) (paymentID string, err error) {
 	card := goodCard
 	if isDeclined(order) {
 		card = declinedCard
 	}
-	return postOrder(ctx, client, l.servers[rand.IntN(Servers)].addr, l.apiKey, strconv.Itoa(order), amountOf(order), card)
+	return postOrder(ctx, client, l.anyServer(), l.apiKey, strconv.Itoa(order), amountOf(order), card)
 }
 
+// sendRefund asks until we say yes, or until the other refund has won. Before
+// the order is paid, the answer is 409 and it asks again.
+func (l *Lab) sendRefund(ctx context.Context, client *http.Client, order int, payment, key string) {
+	body := fmt.Sprintf(`{"amount": %d}`, refundOf(order))
+	for ctx.Err() == nil {
+		status, _, err := post(ctx, client, l.anyServer(), l.apiKey, "/v1/payments/"+payment+"/refunds", key, body)
+		if err == nil && (status == http.StatusCreated || status == http.StatusOK || status == http.StatusUnprocessableEntity) {
+			return
+		}
+		sleep(ctx, 100*time.Millisecond)
+	}
+}
+
+func (l *Lab) anyServer() (addr string) { return l.servers[rand.IntN(Servers)].addr }
+
 // postOrder sends one order to one server. No error means that it's saved.
-func postOrder(ctx context.Context, client *http.Client, addr, apiKey, key string, amount int64, card string) error {
+func postOrder(ctx context.Context, client *http.Client, addr, apiKey, key string, amount int64, card string) (paymentID string, err error) {
 	body := fmt.Sprintf(`{"amount": %d, "card_number": "%s"}`, amount, card)
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/v1/payments", strings.NewReader(body))
+	status, paymentID, err := post(ctx, client, addr, apiKey, "/v1/payments", key, body)
+	if err == nil && status != http.StatusCreated && status != http.StatusOK {
+		err = fmt.Errorf("status %d", status)
+	}
+	return paymentID, err
+}
+
+// post sends a request to one server, and returns the id in the reply.
+func post(ctx context.Context, client *http.Client, addr, apiKey, path, key, body string) (status int, id string, err error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+path, strings.NewReader(body))
 	if err != nil {
-		return err
+		return 0, "", err
 	}
 	r.Header.Set("Authorization", "Bearer "+apiKey)
 	r.Header.Set("Idempotency-Key", key)
 	resp, err := client.Do(r)
 	if err != nil {
-		return err
+		return 0, "", err
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
-	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("status %d", resp.StatusCode)
-	}
-	return nil
+	var reply struct{ ID string }
+	err = json.NewDecoder(resp.Body).Decode(&reply)
+	return resp.StatusCode, reply.ID, err
 }
 
 // WaitUntilDone returns once no job is left. Things keep breaking meanwhile.
@@ -107,12 +143,12 @@ func (l *Lab) WaitUntilDone(ctx context.Context) error {
 }
 
 // shopServer is the shop's side of notifications. It writes down which ones it
-// got for each payment, and loses 5% of its replies, so some are sent twice.
+// got for each payment and refund, and loses 5% of its replies, so some are sent twice.
 type shopServer struct {
 	secret []byte
 
 	mu     sync.Mutex
-	heard  map[string]map[string]bool // payment id and event -> notification ids
+	heard  map[string]map[string]bool // payment or refund id and event -> notification ids
 	forged int
 	total  int
 }

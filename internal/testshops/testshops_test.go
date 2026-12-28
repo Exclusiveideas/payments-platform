@@ -17,6 +17,7 @@ import (
 	"payments-platform/internal/ledger"
 	"payments-platform/internal/merchants"
 	"payments-platform/internal/payments"
+	"payments-platform/internal/refunds"
 	"payments-platform/internal/testdb"
 	"payments-platform/internal/testshops"
 )
@@ -33,6 +34,8 @@ func (fakeBank) Charge(_ context.Context, _ string, r bank.ChargeRequest) (bank.
 	}
 	return bank.Declined, nil
 }
+
+func (fakeBank) Refund(context.Context, string, bank.RefundRequest) error { return nil }
 
 func open(t *testing.T, pool *pgxpool.Pool) (id int64, shop testshops.Shop) {
 	t.Helper()
@@ -67,19 +70,31 @@ func link(pool *pgxpool.Pool, shop int64, key, what string) (checkout.Checkout, 
 	return c, err
 }
 
-// work lets the worker charge everything that is waiting.
+// refund gives back part of a shop's only paid payment.
+func refund(pool *pgxpool.Pool, shop int64, key string, amount ledger.Kobo) (created bool, err error) {
+	var payment string
+	if err := pool.QueryRow(ctx, `select id from payments where merchant_id = $1 and status = 'succeeded'`, shop).Scan(&payment); err != nil {
+		return false, err
+	}
+	_, created, err = refunds.Create(ctx, pool, refunds.NewRefund{
+		MerchantID: shop, PaymentID: payment, IdempotencyKey: key, Amount: amount})
+	return created, err
+}
+
+// work lets the workers charge and refund everything that is waiting.
 func work(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	w := &payments.Worker{Pool: pool, Bank: fakeBank{}, Log: log}
-	r := &jobs.Runner{Pool: pool, Log: log, Kind: jobs.ChargePayment, Do: w.Do, BorrowFor: time.Minute}
-	for {
-		worked, err := r.RunOne(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !worked {
-			break
+	for _, r := range []*jobs.Runner{
+		{Kind: jobs.ChargePayment, Do: (&payments.Worker{Pool: pool, Bank: fakeBank{}, Log: log}).Do},
+		{Kind: jobs.SendRefund, Do: (&refunds.Worker{Pool: pool, Bank: fakeBank{}, Log: log}).Do},
+	} {
+		r.Pool, r.Log, r.BorrowFor = pool, log, time.Minute
+		for worked := true; worked; {
+			var err error
+			if worked, err = r.RunOne(ctx); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if err := ledger.AddUpBusyAccounts(ctx, pool); err != nil {
@@ -119,6 +134,12 @@ func TestDeletingAShopKeepsTheBooks(t *testing.T) {
 		}
 	}
 	work(t, pool)
+	for _, id := range []int64{ada, tola} {
+		if _, err := refund(pool, id, "cake was late", 100_000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	work(t, pool)
 	clean(t, pool, 0) // still open
 
 	const accounts = `select sum(balance)::bigint from accounts where merchant_id is null or merchant_id = $1`
@@ -139,6 +160,7 @@ func TestDeletingAShopKeepsTheBooks(t *testing.T) {
 		"declined":        `select count(*) from payments where merchant_id = $1 and status = 'declined'`,
 		"private details": `select count(*) from merchants where id = $1 and (name like 'Tola%' or api_key_hash is not null or webhook_url is not null)`,
 		"payment details": `select count(*) from payments where merchant_id = $1 and (checkout_id is not null or idempotency_key <> id)`,
+		"refund details":  `select count(*) from refunds r join payments p on p.id = r.payment_id where p.merchant_id = $1 and r.idempotency_key <> r.id`,
 	} {
 		if n := count(t, pool, sql, tola); n != 0 {
 			t.Errorf("%s: %d left, want 0", name, n)
@@ -157,7 +179,7 @@ func TestDeletingAShopKeepsTheBooks(t *testing.T) {
 	if id, err := merchants.ByAPIKey(ctx, pool, adaKey); err != nil || id != ada {
 		t.Errorf("Ada's key: %d, %v", id, err)
 	}
-	if b, err := ledger.Balance(ctx, pool, adaAccount); err != nil || b != 492_500 {
+	if b, err := ledger.Balance(ctx, pool, adaAccount); err != nil || b != 392_500 {
 		t.Errorf("Ada's balance: %d, %v", b, err)
 	}
 	if n := count(t, pool, `select count(*) from payments where merchant_id = $1 and checkout_id is not null`, ada); n != 2 {
@@ -178,9 +200,16 @@ func TestDeletingWaitsForTheBank(t *testing.T) {
 	exec(t, pool, `update merchants set expires_at = now() - interval '1 day' where id = $1`, id)
 	clean(t, pool, 0) // the bank may have taken the money
 	work(t, pool)
+	if _, err := refund(pool, id, "late", 500_000); err != nil {
+		t.Fatal(err)
+	}
+	clean(t, pool, 0) // the bank may have given it back
+	exec(t, pool, `update refunds set status = 'unknown'`)
+	clean(t, pool, 0)
+	work(t, pool)
 	clean(t, pool, 1)
-	if n := count(t, pool, `select balance from accounts where merchant_id = $1`, id); n != 492_500 {
-		t.Errorf("balance is %d, want 492500", n)
+	if n := count(t, pool, `select balance from accounts where merchant_id = $1`, id); n != -7_500 { // the fee
+		t.Errorf("balance is %d, want -7500", n)
 	}
 }
 
@@ -257,6 +286,40 @@ func TestOneShopCantTakeTooMuch(t *testing.T) {
 	}
 	if _, err := link(pool, id, "x", "Verify your GTBank card"); !errors.Is(err, testshops.ErrRealName) {
 		t.Errorf("link with a bank's name: %v, want ErrRealName", err)
+	}
+}
+
+func TestOneShopCantRefundTooOften(t *testing.T) {
+	pool := testdb.New(t)
+	id, _ := open(t, pool)
+	ada, _, _ := testdb.Shop(t, pool)
+	for _, shop := range []int64{id, ada} {
+		if _, _, err := payments.Create(ctx, pool, payments.NewPayment{
+			MerchantID: shop, IdempotencyKey: "one", Amount: 500_000, CardNumber: okCard}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	work(t, pool)
+	exec(t, pool, `insert into refunds (payment_id, idempotency_key, amount)
+		select p.id, 'fill ' || n, 1 from payments p, generate_series(1, $1::int) n`, testshops.MaxRefunds-1)
+
+	if _, err := refund(pool, id, "last", 1); err != nil {
+		t.Errorf("the last allowed refund: %v", err)
+	}
+	if _, err := refund(pool, id, "too many", 1); !errors.Is(err, testshops.ErrFull) {
+		t.Errorf("one too many: %v, want ErrFull", err)
+	}
+	// Asking again about a refund we took must not say "full".
+	if created, err := refund(pool, id, "last", 1); err != nil || created {
+		t.Errorf("sending the last one again: created %v, %v", created, err)
+	}
+	if n := count(t, pool, `select count(*) from jobs where kind = 'send_refund'`); n != 1 {
+		t.Errorf("%d refund jobs, want 1", n)
+	}
+	for _, key := range []string{"last", "more"} {
+		if _, err := refund(pool, ada, key, 1); err != nil {
+			t.Errorf("a permanent shop has no limit: %v", err)
+		}
 	}
 }
 

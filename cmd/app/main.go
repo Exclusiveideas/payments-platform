@@ -34,6 +34,7 @@ import (
 	"payments-platform/internal/merchants"
 	"payments-platform/internal/notify"
 	"payments-platform/internal/payments"
+	"payments-platform/internal/refunds"
 	"payments-platform/internal/testshops"
 	"payments-platform/web"
 )
@@ -109,15 +110,15 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	allowLocal := env("ALLOW_LOCAL_URLS", "no") == "yes"
 
-	charger := &payments.Worker{
-		Pool: pool, Log: log,
-		Bank: bank.NewClient(env("BANK_URL", "http://127.0.0.1:9000"), bankTimeout),
-	}
+	theBank := bank.NewClient(env("BANK_URL", "http://127.0.0.1:9000"), bankTimeout)
+	charger := &payments.Worker{Pool: pool, Log: log, Bank: theBank}
+	refunder := &refunds.Worker{Pool: pool, Log: log, Bank: theBank}
 	notifier := notify.NewSender(pool, log, shopTimeout, allowLocal)
 	// Each kind of job gets its own workers, so a shop with a slow server can
 	// hold up notifications but never payments.
 	runners := []*jobs.Runner{
 		{Kind: jobs.ChargePayment, Do: charger.Do, Pool: pool, Log: log, BorrowFor: borrowFor, IdleWait: 100 * time.Millisecond},
+		{Kind: jobs.SendRefund, Do: refunder.Do, Pool: pool, Log: log, BorrowFor: borrowFor, IdleWait: 200 * time.Millisecond},
 		{Kind: jobs.NotifyShop, Do: notifier.Do, Pool: pool, Log: log, BorrowFor: borrowFor, IdleWait: 200 * time.Millisecond},
 	}
 	var demoShop int64

@@ -1,4 +1,4 @@
-// Package notify tells a shop's server what happened to a payment.
+// Package notify tells a shop's server what happened to a payment or a refund.
 //
 // A notification can arrive twice: if the shop's reply gets lost, we have to
 // send again. So each one has an id that stays the same, and the shop ignores
@@ -43,11 +43,12 @@ const testShopTries = 3
 // Event is something a shop wants to know about.
 type Event struct {
 	PaymentID string
-	Type      string // such as "payment.succeeded"
+	Type      string // such as "payment.succeeded" or "refund.succeeded"
 	Amount    ledger.Kobo
 	// CheckoutID tells the shop which order was paid. It's empty for payments
 	// made straight through the API.
 	CheckoutID string
+	RefundID   string // empty unless this is about a refund
 }
 
 // Queue saves a notification and a job to send it, as part of the transaction
@@ -56,6 +57,9 @@ func Queue(ctx context.Context, tx pgx.Tx, merchantID int64, e Event) error {
 	data := map[string]any{"id": e.PaymentID, "amount": e.Amount}
 	if e.CheckoutID != "" {
 		data["checkout_id"] = e.CheckoutID
+	}
+	if e.RefundID != "" {
+		data["id"], data["payment_id"] = e.RefundID, e.PaymentID
 	}
 	body, err := json.Marshal(map[string]any{
 		"type":      e.Type,
@@ -66,11 +70,14 @@ func Queue(ctx context.Context, tx pgx.Tx, merchantID int64, e Event) error {
 		return err
 	}
 	tag, err := tx.Exec(ctx, `
-		insert into notifications (payment_id, type, body)
-		select $2, $3, $4 from merchants where id = $1 and webhook_url is not null`,
-		merchantID, e.PaymentID, e.Type, string(body))
+		insert into notifications (payment_id, type, body, refund_id)
+		select $2, $3, $4, nullif($5, '') from merchants where id = $1 and webhook_url is not null`,
+		merchantID, e.PaymentID, e.Type, string(body), e.RefundID)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
+	}
+	if e.RefundID != "" {
+		return jobs.AddForRefund(ctx, tx, jobs.NotifyShop, e.PaymentID, e.RefundID)
 	}
 	return jobs.Add(ctx, tx, jobs.NotifyShop, e.PaymentID)
 }
@@ -102,7 +109,8 @@ func (s *Sender) Do(ctx context.Context, job jobs.Job) error {
 		from notifications n
 		join payments p on p.id = n.payment_id
 		join merchants m on m.id = p.merchant_id
-		where n.payment_id = $1`, job.PaymentID).Scan(&m.id, &m.body, &m.url, &m.secret, &m.testShop)
+		where n.payment_id = $1 and coalesce(n.refund_id, '') = $2`, job.PaymentID, job.RefundID).
+		Scan(&m.id, &m.body, &m.url, &m.secret, &m.testShop)
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ import {
   closeShop,
   createLink,
   getCheckout,
+  createRefund,
   getDetail,
   getSite,
   getSummary,
@@ -15,6 +16,7 @@ import {
   type Detail,
   type Checkout,
   type MadeLink,
+  type Kobo,
   type NewLink,
   type Payment,
   type Site,
@@ -229,7 +231,15 @@ export default function Dashboard() {
           </button>
         )}
       </main>
-      {selected && <PaymentDialog key={selected} id={selected} onClose={() => setSelected(undefined)} />}
+      {selected && (
+        <PaymentDialog
+          key={selected}
+          id={selected}
+          visitor={summary.read_only}
+          canOpen={summary.can_open}
+          onClose={() => setSelected(undefined)}
+        />
+      )}
       {sheet === 'link' && <LinkDialog testShop={own} onClose={close} />}
       {sheet === 'code' && <CodeDialog testShop={own} onClose={close} />}
       {sheet === 'leaving' && (
@@ -347,8 +357,16 @@ function CodeDialog({ testShop, onClose }: { testShop: boolean; onClose: () => v
   -d '{"amount": 500000, "description": "Cake", "return_url": "http://localhost:3000/thanks"}'`,
     },
     {
+      title: 'Give money back',
+      text: 'Put the payment’s id where it says PAYMENT_ID. You can refund part of a payment, and never more than was paid.',
+      code: `curl ${location.origin}/v1/payments/PAYMENT_ID/refunds \\
+  ${auth} \\
+  -H "Idempotency-Key: refund-1" \\
+  -d '{"amount": 100000}'`,
+    },
+    {
       title: 'Hear about each payment',
-      text: `We post a signed message to this address when a payment succeeds or is declined. It has to be a public https address.${testShop ? ' For a test shop, we try three times.' : ''}`,
+      text: `We post a signed message to this address when a payment succeeds, is declined or is refunded. It has to be a public https address.${testShop ? ' For a test shop, we try three times.' : ''}`,
       code: `curl -X PUT ${location.origin}/v1/webhook \\
   ${auth} \\
   -d '{"url": "https://your-server.example/payments"}'`,
@@ -432,7 +450,7 @@ function PaymentTable({ payments, filtered, visitor, onSell, onSelect }: TablePr
             </td>
             <td className="number">{money(p.amount)}</td>
             <td>
-              <StatusTag status={p.status} />
+              <StatusTag payment={p} />
             </td>
             <td className="wide">{cardNames[p.card] ?? p.card}</td>
             <td className="wide">{when(p.created_at)}</td>
@@ -443,11 +461,18 @@ function PaymentTable({ payments, filtered, visitor, onSell, onSelect }: TablePr
   )
 }
 
-const StatusTag = ({ status }: { status: Status }) => <span className={`tag ${status}`}>{statusNames[status]}</span>
+function StatusTag({ payment: { status, amount, refunded, refunding } }: { payment: Payment }) {
+  if (refunding > 0) return <span className="tag unknown">Refunding</span>
+  if (refunded > 0) return <span className="tag refunded">{refunded < amount ? 'Part refunded' : 'Refunded'}</span>
+  return <span className={`tag ${status}`}>{statusNames[status]}</span>
+}
 
-function PaymentDialog({ id, onClose }: { id: string; onClose: () => void }) {
+type PaymentProps = { id: string; visitor: boolean; canOpen: boolean; onClose: () => void }
+
+function PaymentDialog({ id, visitor, canOpen, onClose }: PaymentProps) {
   const [detail, setDetail] = useState<Detail>()
   const [failed, setFailed] = useState(false)
+  const [refunds, setRefunds] = useState(0) // goes up after a refund, to load the details again
 
   useEffect(() => {
     let current = true
@@ -468,8 +493,9 @@ function PaymentDialog({ id, onClose }: { id: string; onClose: () => void }) {
       current = false
       clearTimeout(timer)
     }
-  }, [id])
+  }, [id, refunds])
 
+  const left = detail?.status === 'succeeded' ? detail.amount - detail.refunded - detail.refunding : 0
   const kobo = (account: string) => detail?.entries.find((e) => e.account === account)?.amount ?? 0
 
   return (
@@ -478,7 +504,7 @@ function PaymentDialog({ id, onClose }: { id: string; onClose: () => void }) {
       {detail && (
         <>
           <p>
-            <StatusTag status={detail.status} /> {detail.description || 'API payment'}
+            <StatusTag payment={detail} /> {detail.description || 'API payment'}
           </p>
           <h3>What happened</h3>
           <ol className="steps">
@@ -494,7 +520,8 @@ function PaymentDialog({ id, onClose }: { id: string; onClose: () => void }) {
             </li>
             {detail.notifications.map((n) => (
               <li key={n.id} className={n.next_try_at ? 'now' : ''}>
-                {n.delivered_at && 'Your server was told'}
+                {n.delivered_at &&
+                  (n.type === 'refund.succeeded' ? 'Your server was told about a refund' : 'Your server was told')}
                 {n.gave_up_at && "Your server didn't accept our message, so we stopped trying"}
                 {n.next_try_at &&
                   (n.tries
@@ -520,10 +547,89 @@ function PaymentDialog({ id, onClose }: { id: string; onClose: () => void }) {
               </dl>
             </>
           )}
+          {detail.refunds.length > 0 && (
+            <>
+              <h3>Refunds</h3>
+              <ol className="steps">
+                {detail.refunds.map((r) => (
+                  <li key={r.id} className={r.status === 'succeeded' ? '' : 'now'}>
+                    {r.status === 'succeeded' && `${money(r.amount)} went back to the customer`}
+                    {r.status === 'pending' && `Sending ${money(r.amount)} back`}
+                    {r.status === 'unknown' &&
+                      `The bank hasn't confirmed ${money(r.amount)}. We're asking again, and can't refund twice`}
+                    <time>{when(r.updated_at)}</time>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+          {left > 0 && !visitor && (
+            <RefundForm key={left} payment={id} left={left} onDone={() => setRefunds((n) => n + 1)} />
+          )}
+          {left > 0 && visitor && canOpen && (
+            <p>
+              A shop’s owner can refund a payment here. <a href="/open">Open your own shop</a> to try it.
+            </p>
+          )}
           <p className="id">{detail.id}</p>
         </>
       )}
     </Dialog>
+  )
+}
+
+function RefundForm({ payment, left, onDone }: { payment: string; left: Kobo; onDone: () => void }) {
+  // Like the payment link form: the same request keeps its key, so trying again
+  // after a lost reply can't refund twice.
+  const sent = useRef({ amount: 0, key: '' })
+  const [open, setOpen] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [sending, setSending] = useState(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const amount = Math.round(Number(new FormData(event.currentTarget).get('refund')) * 100)
+    if (sent.current.amount !== amount) sent.current = { amount, key: `dashboard ${crypto.randomUUID()}` }
+    setProblem('')
+    setSending(true)
+    try {
+      await createRefund(payment, amount, sent.current.key)
+      onDone()
+    } catch (error) {
+      setProblem(error instanceof Refused ? sentence(error.message) : "We couldn't reach the server. Try again.")
+    }
+    setSending(false)
+  }
+
+  if (!open)
+    return (
+      <button className="button alt" onClick={() => setOpen(true)}>
+        Refund this payment
+      </button>
+    )
+  return (
+    <form onSubmit={submit}>
+      <div role="alert">{problem && <p className="problem">{problem}</p>}</div>
+      <label htmlFor="refund">Refund in naira</label>
+      <input
+        id="refund"
+        name="refund"
+        type="number"
+        min="0.01"
+        max={left / 100}
+        step="0.01"
+        defaultValue={left / 100}
+        autoFocus
+        required
+      />
+      <p className="hint">
+        Up to {money(left)}. It comes out of your balance. Our fee for the payment isn't returned, and a refund can't be
+        undone.
+      </p>
+      <button className="button" disabled={sending}>
+        {sending ? 'Refunding' : 'Refund'}
+      </button>
+    </form>
   )
 }
 

@@ -204,7 +204,7 @@ function resting(state?: CrashState): string {
         ? 'Orders are coming in. Press a building to cut its power.'
         : 'No more power cuts for this run, so it can finish.'
     case 'finished':
-      return 'One order in ten used a card that is always declined.'
+      return 'One order in ten used a card that is always declined, and the shop refunded part of every fourth order.'
     case 'failed':
       return ''
     default:
@@ -238,7 +238,7 @@ function Result({ state }: { state: CrashState }) {
           ? `Visitors crashed ${cuts.join(' and ')}. `
           : 'Nothing was switched off. Open the market again and cut some power. '}
         {state.passed &&
-          `The servers asked the bank again ${times(state.repeats)}, and it took no extra money. Our books match the bank to the kobo.`}
+          `The servers asked the bank again ${times(state.repeats)}, and no extra money moved. Our books match the bank to the kobo.`}
       </p>
       <a href="/how">See how it works</a>
       <details open={!state.passed}>

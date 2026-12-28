@@ -50,6 +50,7 @@ type Entry struct {
 // Transfer is one money movement.
 type Transfer struct {
 	PaymentID string
+	RefundID  string // empty unless money is going back
 	Kind      string
 	Entries   []Entry
 }
@@ -70,8 +71,8 @@ func Record(ctx context.Context, tx pgx.Tx, t Transfer) error {
 
 	var id int64
 	err := tx.QueryRow(ctx,
-		`insert into transfers (payment_id, kind) values ($1, $2) returning id`,
-		t.PaymentID, t.Kind).Scan(&id)
+		`insert into transfers (payment_id, kind, refund_id) values ($1, $2, nullif($3, '')) returning id`,
+		t.PaymentID, t.Kind, t.RefundID).Scan(&id)
 	if err != nil {
 		return fmt.Errorf("insert transfer: %w", err)
 	}

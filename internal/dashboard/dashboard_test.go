@@ -13,6 +13,7 @@ import (
 	"payments-platform/internal/jobs"
 	"payments-platform/internal/merchants"
 	"payments-platform/internal/payments"
+	"payments-platform/internal/refunds"
 	"payments-platform/internal/testdb"
 )
 
@@ -25,6 +26,8 @@ func (honestBank) Charge(_ context.Context, _ string, r bank.ChargeRequest) (ban
 	}
 	return bank.Approved, nil
 }
+
+func (honestBank) Refund(context.Context, string, bank.RefundRequest) error { return nil }
 
 func TestDashboard(t *testing.T) {
 	ctx := context.Background()
@@ -106,6 +109,26 @@ func TestDashboard(t *testing.T) {
 	}
 	if d.Status != payments.Succeeded || len(d.Entries) != 3 || len(d.Notifications) != 1 || d.Notifications[0].NextTryAt == nil {
 		t.Errorf("detail = %+v", d)
+	}
+
+	// A refund shows up next to the payment, and leaves the payment's own lines alone.
+	if _, _, err := refunds.Create(ctx, pool, refunds.NewRefund{MerchantID: ada, PaymentID: first.ID, IdempotencyKey: "r", Amount: 400_000}); err != nil {
+		t.Fatal(err)
+	}
+	if d, err = Get(ctx, pool, ada, first.ID); err != nil || d.Refunded != 0 || d.Refunding != 400_000 {
+		t.Errorf("before the bank answers: %+v, %v", d.Payment, err)
+	}
+	rr := &jobs.Runner{Pool: pool, Log: log, Kind: jobs.SendRefund, BorrowFor: 10 * time.Second,
+		Do: (&refunds.Worker{Pool: pool, Bank: honestBank{}, Log: log}).Do}
+	if worked, err := rr.RunOne(ctx); !worked || err != nil {
+		t.Fatal(worked, err)
+	}
+	d, err = Get(ctx, pool, ada, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Refunded != 400_000 || d.Refunding != 0 || len(d.Refunds) != 1 || d.Refunds[0].Status != refunds.Succeeded || len(d.Entries) != 3 || len(d.Notifications) != 2 {
+		t.Errorf("detail after a refund = %+v", d)
 	}
 	if _, err := Get(ctx, pool, ada, theirs.ID); !errors.Is(err, payments.ErrNotFound) {
 		t.Errorf("another shop's payment: got %v, want ErrNotFound", err)

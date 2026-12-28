@@ -96,6 +96,30 @@ export default function HowPage() {
         </section>
 
         <section>
+          <h2>Giving money back</h2>
+          <p>
+            A refund takes the same path with the same dangers: it’s saved with a job, sent with its own key, and
+            written in the books once. It adds one new danger. Two people at the shop can press “Refund” at the same
+            moment, and both see money left.
+          </p>
+          <pre tabIndex={0} aria-label="SQL">
+            <code>
+              <i>{'-- The second refund waits here until the first one is saved.'}</i>
+              {`
+select amount, status from payments where id = $1 and merchant_id = $2 for update
+
+`}
+              <i>{'-- Then it counts every refund, also those the bank hasn’t confirmed.'}</i>
+              {`
+select sum(amount) from refunds where payment_id = $1`}
+            </code>
+          </pre>
+          <p className="after">
+            If the two together are more than the payment, the second one is refused, and the bank never hears about it.
+          </p>
+        </section>
+
+        <section>
           <h2>The database says no, even if the code is wrong</h2>
           <dl className="rules">
             <div>
@@ -128,8 +152,8 @@ export default function HowPage() {
         <section className="proof">
           <h2>Tested by breaking it</h2>
           <p>
-            The crash test sends orders while it kills servers and the database at random moments. Then it compares the
-            bank’s own records with the books. One full run:
+            The crash test sends orders and refunds while it kills servers and the database at random moments. Then it
+            compares the bank’s own records with the books. One full run:
           </p>
           <dl>
             <div>
@@ -137,20 +161,24 @@ export default function HowPage() {
               <dd>5,000</dd>
             </div>
             <div>
+              <dt>refunds</dt>
+              <dd>1,250</dd>
+            </div>
+            <div>
               <dt>servers killed</dt>
-              <dd>46</dd>
+              <dd>124</dd>
             </div>
             <div>
               <dt>database crashes</dt>
-              <dd>7</dd>
+              <dd>20</dd>
             </div>
             <div>
-              <dt>charged twice</dt>
+              <dt>charged or refunded twice</dt>
               <dd>0</dd>
             </div>
           </dl>
           <p>
-            All 11 checks passed, down to the last kobo. You can do a small version yourself:{' '}
+            All 14 checks passed, down to the last kobo. You can do a small version yourself:{' '}
             <a href="/">one payment</a>
             {site?.crash && (
               <>
@@ -177,6 +205,12 @@ export default function HowPage() {
               <dd>Nobody is told to pay again by mistake. The cost: a few customers wait longer for an answer.</dd>
             </div>
             <div>
+              <dt>The shop pays for a refund, and we keep our fee.</dt>
+              <dd>
+                The customer gets back every kobo. The cost: a shop that refunds everything ends up a little below zero.
+              </dd>
+            </div>
+            <div>
               <dt>A deleted shop loses its name, not its place in the books.</dt>
               <dd>
                 Test shops disappear after a few days, with their keys and links. The amounts stay, because books that
@@ -196,8 +230,8 @@ export default function HowPage() {
         <section>
           <h2>What isn’t real</h2>
           <p>
-            The bank is a program made for this project, and the money is test money. Real cards are refused. Refunds
-            and paying shops out aren’t built yet. The servers, the database and the crashes are real.
+            The bank is a program made for this project, and the money is test money. Real cards are refused. Paying
+            shops out isn’t built yet. The servers, the database and the crashes are real.
           </p>
           <p>Built with Go, PostgreSQL, TypeScript and React. The 3D market uses three.js.</p>
         </section>

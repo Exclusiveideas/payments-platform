@@ -53,7 +53,7 @@ type State struct {
 	// about it, counted from 1, or "0" if none has.
 	AskedBy         string        `json:"asked_by"`
 	Twice           int           `json:"twice"`      // orders that the bank has charged more than once
-	BankMoved       int64         `json:"bank_moved"` // kobo, from the bank's records
+	BankMoved       int64         `json:"bank_moved"` // kobo, from the bank's records: charges minus refunds
 	BooksSay        int64         `json:"books_say"`  // kobo, from our books
 	Servers         [Servers]bool `json:"servers"`    // true when up
 	Database        bool          `json:"database"`   // true when up
@@ -169,11 +169,10 @@ func (s *Show) play(ctx context.Context) (Report, error) {
 // so they stay as they were. The bank's side carries on.
 func (s *Show) look(ctx context.Context, lab *Lab) {
 	orders, books, err := lab.readBooks(ctx)
-	var moved int64
+	bankSays := lab.bank.Report()
 	charged := map[int64]int{} // amount -> how many times money moved
-	for _, c := range lab.bank.Report().Charges {
+	for _, c := range bankSays.Charges {
 		if c.Result == bank.Approved {
-			moved += c.Amount
 			charged[c.Amount]++
 		}
 	}
@@ -197,7 +196,7 @@ func (s *Show) look(ctx context.Context, lab *Lab) {
 			s.state.Twice++
 		}
 	}
-	s.state.Orders, s.state.AskedBy, s.state.BankMoved = string(letters), string(digits), moved
+	s.state.Orders, s.state.AskedBy, s.state.BankMoved = string(letters), string(digits), moved(bankSays)
 	for i, server := range lab.servers {
 		s.state.Servers[i] = server.up()
 	}

@@ -23,11 +23,14 @@ type Charge struct {
 	Amount int64       `json:"amount"`
 	Card   string      `json:"card"`
 	Result bank.Result `json:"result"`
+	// RefundOf is the key of the charge being given back. Empty for a charge.
+	RefundOf string `json:"refund_of,omitempty"`
 }
 
 // Report is the bank's side of the story. We compare it with our books.
 type Report struct {
 	Charges []Charge `json:"charges"`
+	Refunds []Charge `json:"refunds"`
 	// Repeats counts requests whose key the bank had already seen.
 	Repeats int `json:"repeats"`
 }
@@ -47,6 +50,7 @@ type Server struct {
 	mu      sync.Mutex // guards everything below
 	byKey   map[string]Charge
 	charges []Charge
+	refunds []Charge
 	repeats int
 }
 
@@ -80,8 +84,7 @@ func (s *Server) load() error {
 		if err := json.Unmarshal(lines.Bytes(), &c); err != nil {
 			return err
 		}
-		s.byKey[c.Key] = c
-		s.charges = append(s.charges, c)
+		s.add(c)
 	}
 	return lines.Err()
 }
@@ -90,6 +93,7 @@ func (s *Server) load() error {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /charges", s.charge)
+	mux.HandleFunc("POST /refunds", s.refund)
 	mux.HandleFunc("GET /report", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, s.Report()) })
 	return mux
 }
@@ -101,10 +105,25 @@ func (s *Server) charge(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+	s.answer(w, func() (Charge, error) { return s.record(key, req) })
+}
+
+func (s *Server) refund(w http.ResponseWriter, r *http.Request) {
+	var req bank.RefundRequest
+	key := r.Header.Get("Idempotency-Key")
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || key == "" || req.Amount <= 0 {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	s.answer(w, func() (Charge, error) { return s.recordRefund(key, req) })
+}
+
+// answer moves the money, then replies like a slow bank with a bad connection.
+func (s *Server) answer(w http.ResponseWriter, move func() (Charge, error)) {
 	if s.opts.MaxDelay > 0 {
 		time.Sleep(rand.N(s.opts.MaxDelay))
 	}
-	c, err := s.record(key, req)
+	c, err := move()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
@@ -120,7 +139,7 @@ func (s *Server) record(key string, req bank.ChargeRequest) (Charge, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c, seen := s.byKey[key]; seen {
-		if c.Amount != req.Amount || c.Card != req.Card {
+		if c.Amount != req.Amount || c.Card != req.Card || c.RefundOf != "" {
 			return Charge{}, errors.New("key was used for a different charge")
 		}
 		s.repeats++
@@ -130,21 +149,59 @@ func (s *Server) record(key string, req bank.ChargeRequest) (Charge, error) {
 	if req.Card == "test_declined" {
 		c.Result = bank.Declined
 	}
-	if s.file != nil {
-		if err := json.NewEncoder(s.file).Encode(c); err != nil {
-			return Charge{}, err
-		}
-	}
-	s.byKey[key] = c
-	s.charges = append(s.charges, c)
-	return c, nil
+	return c, s.save(c)
 }
 
-// Report returns every charge so far.
+// recordRefund gives money back once per key, and never more than was charged.
+func (s *Server) recordRefund(key string, req bank.RefundRequest) (Charge, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, seen := s.byKey[key]; seen {
+		if c.Amount != req.Amount || c.RefundOf != req.Charge {
+			return Charge{}, errors.New("key was used for something else")
+		}
+		s.repeats++
+		return c, nil
+	}
+	charge := s.byKey[req.Charge]
+	left := charge.Amount
+	for _, r := range s.refunds {
+		if r.RefundOf == req.Charge {
+			left -= r.Amount
+		}
+	}
+	if charge.Result != bank.Approved || charge.RefundOf != "" || req.Amount > left {
+		return Charge{}, errors.New("there isn't that much to give back")
+	}
+	c := Charge{Key: key, Amount: req.Amount, Card: charge.Card, Result: bank.Approved, RefundOf: req.Charge}
+	return c, s.save(c)
+}
+
+// save writes c to the file, then remembers it. The caller holds the lock.
+func (s *Server) save(c Charge) error {
+	if s.file != nil {
+		if err := json.NewEncoder(s.file).Encode(c); err != nil {
+			return err
+		}
+	}
+	s.add(c)
+	return nil
+}
+
+func (s *Server) add(c Charge) {
+	s.byKey[c.Key] = c
+	if c.RefundOf != "" {
+		s.refunds = append(s.refunds, c)
+	} else {
+		s.charges = append(s.charges, c)
+	}
+}
+
+// Report returns every charge and refund so far.
 func (s *Server) Report() Report {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return Report{Charges: append([]Charge{}, s.charges...), Repeats: s.repeats}
+	return Report{Charges: append([]Charge{}, s.charges...), Refunds: append([]Charge{}, s.refunds...), Repeats: s.repeats}
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

@@ -16,35 +16,39 @@ export default function CheckoutPage({ id }: { id: string }) {
   // Goes up after each check, which starts the timer for the next one.
   const [checks, setChecks] = useState(0)
 
+  const paid = checkout?.state === 'paid'
   const waiting = checkout?.state === 'processing' || checkout?.state === 'checking'
-  const mustCheck = !missing && (!checkout || waiting || offline)
+  const mustCheck = !missing && (!checkout || waiting || paid || offline)
 
   // Keep asking the server until there's nothing left to wait for. Asking is
   // always safe. It also means a refresh in the middle of a payment is fine.
+  // Once it's paid, look now and then: the shop may refund it.
   useEffect(() => {
     if (!mustCheck) return
     let current = true
     const timer = setTimeout(
       async () => {
         try {
+          if (paid && document.hidden) return setChecks((n) => n + 1)
           const latest = await getCheckout(id)
           if (!current) return
           setCheckout(latest)
           setOffline(false)
         } catch (error) {
           if (!current) return
+          if (paid) return setChecks((n) => n + 1) // what we show is still true
           if (error instanceof Refused) setMissing(true)
           else setOffline(true)
         }
         setChecks((n) => n + 1)
       },
-      checks === 0 ? 0 : 1000,
+      checks === 0 ? 0 : paid ? 4000 : 1000,
     )
     return () => {
       current = false
       clearTimeout(timer)
     }
-  }, [id, mustCheck, checks])
+  }, [id, mustCheck, paid, checks])
 
   if (missing)
     return (
@@ -74,6 +78,16 @@ export default function CheckoutPage({ id }: { id: string }) {
             {checkout.state === 'paid' ? 'Paid' : 'To pay'}
             <b>{money(checkout.amount)}</b>
           </p>
+          {checkout.refunded > 0 && (
+            <p className="back">
+              Refunded <b>{money(checkout.refunded)}</b>
+            </p>
+          )}
+          {checkout.refunding > 0 && (
+            <p className="back">
+              On its way back <b>{money(checkout.refunding)}</b>
+            </p>
+          )}
         </div>
       </aside>
       <main>
@@ -86,7 +100,9 @@ export default function CheckoutPage({ id }: { id: string }) {
             <Panel id={id} checkout={checkout} onChange={setCheckout} onLost={() => setOffline(true)} />
           )}
         </div>
-        <p className="test">Test mode. No real money moves{checkout.test_shop ? '.' : ', and real cards are refused.'}</p>
+        <p className="test">
+          Test mode. No real money moves{checkout.test_shop ? '.' : ', and real cards are refused.'}
+        </p>
       </main>
     </div>
   )
@@ -116,9 +132,15 @@ function Panel({ id, checkout, onChange, onLost }: PanelProps) {
       )
     case 'paid':
       return (
-        <Status title="Payment complete">
-          You paid {checkout.shop} {money(checkout.amount)}
-          {checkout.test_shop ? ' in test money. They can see it on their dashboard now.' : '.'}
+        <Status title={paidTitle(checkout)}>
+          {checkout.refunded + checkout.refunding > 0 ? (
+            <Refunds checkout={checkout} />
+          ) : (
+            <>
+              You paid {checkout.shop} {money(checkout.amount)}
+              {checkout.test_shop ? ' in test money. They can see it on their dashboard now.' : '.'}
+            </>
+          )}
           <WayBack checkout={checkout} />
         </Status>
       )
@@ -132,6 +154,23 @@ function Panel({ id, checkout, onChange, onLost }: PanelProps) {
     default:
       return <CardForm id={id} checkout={checkout} onChange={onChange} onLost={onLost} />
   }
+}
+
+function paidTitle({ amount, refunded, refunding }: Checkout) {
+  if (refunding > 0) return 'Your refund is on its way'
+  if (refunded === amount) return 'You got your money back'
+  return refunded > 0 ? 'You got some money back' : 'Payment complete'
+}
+
+/** What the shop gave back, and what the bank still has to confirm. */
+function Refunds({ checkout: { shop, amount, refunded, refunding } }: { checkout: Checkout }) {
+  return (
+    <>
+      You paid {shop} {money(amount)}.
+      {refunded > 0 && ` ${refunded === amount ? 'All of it' : money(refunded)} went back to your card.`}
+      {refunding > 0 && ` The bank is sending ${money(refunding)} back to your card. You don't need to do anything.`}
+    </>
+  )
 }
 
 /** The button that leaves this page. */
