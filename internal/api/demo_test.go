@@ -71,6 +71,20 @@ func TestLookAround(t *testing.T) {
 		t.Errorf("summary: read_only is %v, error %v", summary.ReadOnly, err)
 	}
 
+	// The receipt's address lets anyone open that customer's payment page.
+	var paid string
+	if err := pool.QueryRow(t.Context(), `
+		with c as (insert into checkouts (merchant_id, idempotency_key, amount, description, return_url)
+			values ($1, 'c', 100000, 'x', 'https://pay.example/') returning id)
+		insert into payments (merchant_id, idempotency_key, amount, card, checkout_id)
+		select $1, 'p', 100000, 'test_ok', id from c returning id`, shop).Scan(&paid); err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(on("GET", "/v1/payments/"+paid+"/detail", "", "").Body)
+	if err != nil || !strings.Contains(string(body), paid) || strings.Contains(string(body), "receipt_url") {
+		t.Errorf("visitor's view of a payment: %s, %v", body, err)
+	}
+
 	pay := `{"amount": 100000, "card_number": "4242 4242 4242 4242"}`
 	link := `{"amount": 100000, "description": "x", "return_url": "https://shop.example"}`
 	for _, try := range []struct {

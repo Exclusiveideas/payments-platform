@@ -106,6 +106,18 @@ func TestAPI(t *testing.T) {
 	want("refund too much", code, http.StatusUnprocessableEntity)
 	code, _ = call("POST", path+"/refunds", other, "refund-1", `{"amount": 500000}`)
 	want("refund another shop's payment", code, http.StatusNotFound)
+	code, detail := call("GET", path+"/detail", ada, "", "")
+	want("details", code, http.StatusOK)
+	if link, ok := detail["receipt_url"]; ok {
+		t.Errorf("a payment from code has the receipt %v, want none", link)
+	}
+	var paidID string
+	if err := pool.QueryRow(t.Context(), `select id from payments where checkout_id = $1`, co["id"]).Scan(&paidID); err != nil {
+		t.Fatal(err)
+	}
+	if _, detail = call("GET", "/v1/payments/"+paidID+"/detail", ada, "", ""); detail["receipt_url"] != co["url"] {
+		t.Errorf("receipt = %v, want %v", detail["receipt_url"], co["url"])
+	}
 	code, _ = call("GET", "/v1/refunds/"+refund["id"].(string), ada, "", "")
 	want("read own refund", code, http.StatusOK)
 	code, _ = call("GET", "/v1/refunds/"+refund["id"].(string), other, "", "")

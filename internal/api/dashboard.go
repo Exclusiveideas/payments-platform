@@ -79,5 +79,14 @@ func (s *Server) getPaymentDetail(w http.ResponseWriter, r *http.Request, mercha
 		s.fail(w, r, err)
 		return
 	}
-	s.send(w, http.StatusOK, d)
+	// The payment page is the customer's receipt. Whoever has its address can open
+	// it, so the shop may have it, and visitors to the demo shop may not.
+	var receipt string
+	if d.CheckoutID != "" && !s.isVisitor(r) {
+		receipt = s.PublicURL + "/pay/" + d.CheckoutID
+	}
+	s.send(w, http.StatusOK, struct {
+		dashboard.Detail
+		ReceiptURL string `json:"receipt_url,omitempty"`
+	}{d, receipt})
 }

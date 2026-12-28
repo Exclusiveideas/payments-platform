@@ -119,6 +119,7 @@ type Detail struct {
 	Entries       []Entry        `json:"entries"` // of the payment, not its refunds
 	Notifications []Notification `json:"notifications"`
 	Refunds       []Refund       `json:"refunds"`
+	CheckoutID    string         `json:"-"` // empty for payments made through the API
 }
 
 // Get returns one of a shop's payments. Another shop's payment is "not found".
@@ -135,7 +136,8 @@ func Get(ctx context.Context, pool *pgxpool.Pool, merchantID int64, id string) (
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `select updated_at from payments where id = $1`, id).Scan(&d.UpdatedAt); err != nil {
+		if err := tx.QueryRow(ctx, `select updated_at, coalesce(checkout_id, '') from payments where id = $1`, id).
+			Scan(&d.UpdatedAt, &d.CheckoutID); err != nil {
 			return err
 		}
 

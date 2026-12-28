@@ -235,6 +235,8 @@ export default function Dashboard() {
         <PaymentDialog
           key={selected}
           id={selected}
+          shop={summary.shop}
+          testShop={own}
           visitor={summary.read_only}
           canOpen={summary.can_open}
           onClose={() => setSelected(undefined)}
@@ -467,9 +469,16 @@ function StatusTag({ payment: { status, amount, refunded, refunding } }: { payme
   return <span className={`tag ${status}`}>{statusNames[status]}</span>
 }
 
-type PaymentProps = { id: string; visitor: boolean; canOpen: boolean; onClose: () => void }
+type PaymentProps = {
+  id: string
+  shop: string
+  testShop: boolean
+  visitor: boolean
+  canOpen: boolean
+  onClose: () => void
+}
 
-function PaymentDialog({ id, visitor, canOpen, onClose }: PaymentProps) {
+function PaymentDialog({ id, shop, testShop, visitor, canOpen, onClose }: PaymentProps) {
   const [detail, setDetail] = useState<Detail>()
   const [failed, setFailed] = useState(false)
   const [refunds, setRefunds] = useState(0) // goes up after a refund, to load the details again
@@ -562,6 +571,7 @@ function PaymentDialog({ id, visitor, canOpen, onClose }: PaymentProps) {
                   </li>
                 ))}
               </ol>
+              {!visitor && <Receipt payment={detail} shop={shop} testShop={testShop} />}
             </>
           )}
           {left > 0 && !visitor && (
@@ -576,6 +586,42 @@ function PaymentDialog({ id, visitor, canOpen, onClose }: PaymentProps) {
         </>
       )}
     </Dialog>
+  )
+}
+
+/** Lets the shop send the customer their refund. The platform can't: it doesn't know who they are. */
+function Receipt({ payment, shop, testShop }: { payment: Detail; shop: string; testShop: boolean }) {
+  const url = payment.receipt_url
+  if (!url)
+    return (
+      <p className="hint">
+        This payment was made from code, so it has no receipt page to share. Tell the customer about the refund
+        yourself.
+      </p>
+    )
+
+  const { refunded, refunding } = payment
+  const text = refunding
+    ? `${shop} is sending ${money(refunding)} back to your card.`
+    : `${shop} gave you ${money(refunded)} back.`
+
+  return (
+    <section className="sheet-part">
+      <h3>Tell the customer</h3>
+      <p>
+        Their payment page is now a receipt that shows the refund. Send them the link.
+        {testShop && ' It works until your shop is deleted.'}
+      </p>
+      {'share' in navigator && (
+        // Closing the share menu counts as an error, and there's nothing to do about it.
+        <button className="button" onClick={() => navigator.share({ text, url }).catch(() => {})}>
+          Share the receipt
+        </button>
+      )}
+      <Copy text={url} label="Copy the receipt link">
+        <input readOnly value={url} aria-label="Receipt link" onFocus={(event) => event.target.select()} />
+      </Copy>
+    </section>
   )
 }
 

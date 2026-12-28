@@ -67,7 +67,8 @@ curl localhost:8080/v1/payments/PAYMENT_ID/refunds \
 
 Refunds can never add up to more than the payment, even when many arrive at once.
 There's a button for this on the dashboard too. The customer sees the refund on the
-page where they paid.
+page where they paid. If they have closed it, the dashboard gives you a link to send
+them.
 
 To hear about payments and refunds, give the platform an address on your shop's
 server. Start the app with `ALLOW_LOCAL_URLS=yes` to use one on your own computer:
