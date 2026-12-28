@@ -18,7 +18,7 @@ export default function Copy({ text, label, children }: { text: string; label: s
         {state === 'copied' ? 'Copied' : label}
       </button>
       <span role="status">
-        {state === 'refused' && "Your browser didn't let us copy it. Select the text and copy it yourself."}
+        {state === 'refused' && "Your browser didn't let me copy it. Select the text and copy it yourself."}
       </span>
     </div>
   )

@@ -118,12 +118,12 @@ export default function Dashboard() {
     try {
       location.assign((await openDemo()).url)
     } catch (error) {
-      setProblem(error instanceof Refused ? sentence(error.message) : "We couldn't reach the server. Try again.")
+      setProblem(error instanceof Refused ? sentence(error.message) : "I couldn't reach the server. Try again.")
     }
   }
 
   if (signedOut) return <SignIn onDone={() => setSignedOut(false)} />
-  if (!summary) return <p className="loading">{offline ? "Can't connect. We keep trying." : 'Loading'}</p>
+  if (!summary) return <p className="loading">{offline ? "Can't connect. Still trying." : 'Loading'}</p>
 
   const own = summary.expires_at !== undefined
   const close = () => setSheet(undefined)
@@ -196,7 +196,7 @@ export default function Dashboard() {
       )}
       {offline && (
         <p className="offline" role="status">
-          Connection lost. These numbers may be out of date. We keep trying.
+          Connection lost. These numbers may be out of date. Still trying.
         </p>
       )}
       <main>
@@ -244,7 +244,7 @@ export default function Dashboard() {
       {sheet === 'code' && <CodeDialog testShop={own} onClose={close} />}
       {sheet === 'leaving' && (
         <Dialog title="Do you have your key?" onClose={close}>
-          <p>You need this shop’s API key to come back. We only showed it when you opened the shop.</p>
+          <p>You need this shop’s API key to come back. I only showed it when you opened the shop.</p>
           <button className="button" onClick={leave}>
             I have it, sign out
           </button>
@@ -288,7 +288,7 @@ function Ending({ from, until, onAsk }: { from: string; until: string; onAsk: ()
         })}
       </div>
       <p>
-        <b>{timeLeft(until)} left.</b> This is a test shop, so we delete it on {moment(until)}.
+        <b>{timeLeft(until)} left.</b> This is a test shop, so I delete it on {moment(until)}.
       </p>
       <button className="plain" onClick={onAsk}>
         What gets deleted?
@@ -309,7 +309,7 @@ function EndingDialog({ shop, until, onClose, onDeleted }: EndingProps) {
       rememberShop({ name: shop, until: new Date().toISOString() })
       onDeleted()
     } catch {
-      setProblem("We couldn't delete it. Try again.")
+      setProblem("I couldn't delete it. Try again.")
     }
   }
 
@@ -319,9 +319,9 @@ function EndingDialog({ shop, until, onClose, onDeleted }: EndingProps) {
       <ul className="gone">
         <li>the name, the key and this dashboard</li>
         <li>your payment links, used or not</li>
-        <li>what each payment was for, and the address you gave us for messages</li>
+        <li>what each payment was for, and the address you gave for messages</li>
       </ul>
-      <p>The amounts stay in our books, without a name. Books can only be added to.</p>
+      <p>The amounts stay in my books, without a name. Books can only be added to.</p>
       <p>You can’t make it last longer, but you can open another one.</p>
       <div role="alert">{problem && <p className="problem">{problem}</p>}</div>
       {sure ? (
@@ -349,7 +349,7 @@ function CodeDialog({ testShop, onClose }: { testShop: boolean; onClose: () => v
   -d '{"amount": 500000, "card_number": "4242 4242 4242 4242"}'`,
     },
     {
-      title: 'Send a customer to our payment page',
+      title: 'Send a customer to my payment page',
       text: 'This returns a url to send them to. A return_url on http://localhost works too.',
       code: `curl ${location.origin}/v1/checkouts \\
   ${auth} \\
@@ -366,7 +366,7 @@ function CodeDialog({ testShop, onClose }: { testShop: boolean; onClose: () => v
     },
     {
       title: 'Hear about each payment',
-      text: `We post a signed message to this address when a payment succeeds, is declined or is refunded. It has to be a public https address.${testShop ? ' For a test shop, we try three times.' : ''}`,
+      text: `This address gets a signed message when a payment succeeds, is declined or is refunded. It has to be a public https address.${testShop ? ' For a test shop, there are three tries.' : ''}`,
       code: `curl -X PUT ${location.origin}/v1/webhook \\
   ${auth} \\
   -d '{"url": "https://your-server.example/payments"}'`,
@@ -500,7 +500,7 @@ function PaymentDialog({ id, visitor, canOpen, onClose }: PaymentProps) {
 
   return (
     <Dialog title={detail ? money(detail.amount) : 'Payment'} onClose={onClose}>
-      {failed && <p className="problem">Can't load the latest details. We keep trying.</p>}
+      {failed && <p className="problem">Can't load the latest details. Still trying.</p>}
       {detail && (
         <>
           <p>
@@ -515,17 +515,18 @@ function PaymentDialog({ id, visitor, canOpen, onClose }: PaymentProps) {
               {detail.status === 'succeeded' && 'Bank approved it'}
               {detail.status === 'declined' && 'Bank declined it. No money moved'}
               {detail.status === 'pending' && 'Asking the bank'}
-              {detail.status === 'unknown' && "The bank hasn't answered. We're asking again, and can't charge twice"}
+              {detail.status === 'unknown' &&
+                "The bank hasn't answered. It's being asked again, and can't charge twice"}
               <time>{when(detail.updated_at)}</time>
             </li>
             {detail.notifications.map((n) => (
               <li key={n.id} className={n.next_try_at ? 'now' : ''}>
                 {n.delivered_at &&
                   (n.type === 'refund.succeeded' ? 'Your server was told about a refund' : 'Your server was told')}
-                {n.gave_up_at && "Your server didn't accept our message, so we stopped trying"}
+                {n.gave_up_at && "Your server didn't accept the message, so I stopped trying"}
                 {n.next_try_at &&
                   (n.tries
-                    ? `Your server hasn't accepted our message. Tries so far: ${n.tries}`
+                    ? `Your server hasn't accepted the message. Tries so far: ${n.tries}`
                     : 'Telling your server')}
                 <time>
                   {n.next_try_at && n.tries > 0 && 'Next try: '}
@@ -540,7 +541,7 @@ function PaymentDialog({ id, visitor, canOpen, onClose }: PaymentProps) {
               <dl className="split">
                 <dt>Customer paid</dt>
                 <dd>{money(-kobo('bank_owes_us'))}</dd>
-                <dt>Our fee</dt>
+                <dt>My fee</dt>
                 <dd>{money(-kobo('our_fees'))}</dd>
                 <dt>Added to your balance</dt>
                 <dd>{money(kobo('shop_waiting'))}</dd>
@@ -556,7 +557,7 @@ function PaymentDialog({ id, visitor, canOpen, onClose }: PaymentProps) {
                     {r.status === 'succeeded' && `${money(r.amount)} went back to the customer`}
                     {r.status === 'pending' && `Sending ${money(r.amount)} back`}
                     {r.status === 'unknown' &&
-                      `The bank hasn't confirmed ${money(r.amount)}. We're asking again, and can't refund twice`}
+                      `The bank hasn't confirmed ${money(r.amount)}. It's being asked again, and can't refund twice`}
                     <time>{when(r.updated_at)}</time>
                   </li>
                 ))}
@@ -596,7 +597,7 @@ function RefundForm({ payment, left, onDone }: { payment: string; left: Kobo; on
       await createRefund(payment, amount, sent.current.key)
       onDone()
     } catch (error) {
-      setProblem(error instanceof Refused ? sentence(error.message) : "We couldn't reach the server. Try again.")
+      setProblem(error instanceof Refused ? sentence(error.message) : "I couldn't reach the server. Try again.")
     }
     setSending(false)
   }
@@ -623,7 +624,7 @@ function RefundForm({ payment, left, onDone }: { payment: string; left: Kobo; on
         required
       />
       <p className="hint">
-        Up to {money(left)}. It comes out of your balance. Our fee for the payment isn't returned, and a refund can't be
+        Up to {money(left)}. It comes out of your balance. My fee for the payment isn't returned, and a refund can't be
         undone.
       </p>
       <button className="button" disabled={sending}>
@@ -676,7 +677,7 @@ function LinkDialog({ testShop, onClose }: { testShop: boolean; onClose: () => v
     try {
       setMade(await createLink(link, sent.current.key))
     } catch (error) {
-      setProblem(error instanceof Refused ? sentence(error.message) : "We couldn't reach the server. Try again.")
+      setProblem(error instanceof Refused ? sentence(error.message) : "I couldn't reach the server. Try again.")
     }
     setSending(false)
   }
@@ -806,7 +807,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
       await signIn(apiKey)
       onDone()
     } catch (error) {
-      setProblem(isSignedOut(error) ? "That API key isn't right." : "We couldn't sign you in. Try again.")
+      setProblem(isSignedOut(error) ? "That API key isn't right." : "I couldn't sign you in. Try again.")
       setSending(false)
     }
   }
@@ -818,9 +819,9 @@ function SignIn({ onDone }: { onDone: () => void }) {
         <h1>{closed ? `${closed} has closed` : 'See what the shop sees'}</h1>
         <p>
           {closed
-            ? 'We deleted it, with its key and its links. Thanks for trying it out.'
+            ? 'I deleted it, with its key and its links. Thanks for trying it out.'
             : site?.test_shop_days
-              ? 'Open a shop of your own, or look around ours. You don’t need an account.'
+              ? 'Open a shop of your own, or look around mine. You don’t need an account.'
               : site?.demo && 'Look around a demo shop. You don’t need an account.'}
         </p>
         {!!site?.test_shop_days && (
@@ -830,7 +831,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
         )}
         {site?.demo && (
           <a className="button alt" href="/dashboard?look">
-            Look around our demo shop
+            Look around my demo shop
           </a>
         )}
       </div>

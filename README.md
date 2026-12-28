@@ -8,7 +8,7 @@ Try it at [pay.muftau.dev](https://pay.muftau.dev).
 
 ## How it works
 
-1. A shop sends a payment. We save it and a job to charge it in one transaction.
+1. A shop sends a payment. It's saved in one transaction, with a job to charge it.
 2. A worker takes the job and asks the bank to charge the card. Every retry sends
    the same key, so the bank can't charge twice.
 3. The bank's answer, the books and the finished job are saved in one transaction,
@@ -41,7 +41,7 @@ curl localhost:8080/v1/payments \
 curl localhost:8080/v1/balance -H "Authorization: Bearer YOUR_KEY"
 ```
 
-To take a payment on our page, open a checkout and visit the `url` it returns:
+To take a payment on the payment page, open a checkout and visit the `url` it returns:
 
 ```sh
 curl localhost:8080/v1/checkouts \
@@ -57,7 +57,7 @@ in with the API key to see payments, follow each one, refund it, and make paymen
 links.
 
 To give money back, refund some or all of a payment. The shop pays back the full
-amount and we keep our fee:
+amount and I keep my fee:
 
 ```sh
 curl localhost:8080/v1/payments/PAYMENT_ID/refunds \
@@ -69,17 +69,17 @@ Refunds can never add up to more than the payment, even when many arrive at once
 There's a button for this on the dashboard too. The customer sees the refund on the
 page where they paid.
 
-To hear about payments and refunds, give us an address on your shop's server. Start
-the app with `ALLOW_LOCAL_URLS=yes` to use one on your own computer:
+To hear about payments and refunds, give the platform an address on your shop's
+server. Start the app with `ALLOW_LOCAL_URLS=yes` to use one on your own computer:
 
 ```sh
 curl -X PUT localhost:8080/v1/webhook -H "Authorization: Bearer YOUR_KEY" \
   -d '{"url": "http://localhost:3000/payments"}'
 ```
 
-We sign each notification in the [Standard Webhooks](https://www.standardwebhooks.com)
+Each notification is signed in the [Standard Webhooks](https://www.standardwebhooks.com)
 format with the secret this returns. If your server doesn't answer with a 2xx
-status, we try nine more times over about three days. The same notification can
+status, there are nine more tries over about three days. The same notification can
 arrive twice, so skip any `webhook-id` you have already seen.
 
 Amounts are in kobo: 1000000 is ₦10,000. Send the first command again and you get
@@ -96,7 +96,7 @@ Strangers use these, so they have limits:
 
 - 200 test shops at a time, and 5 a day from one network
 - 200 payments, 200 links and 200 refunds for each shop
-- no names of well known companies, as far as we can recognise them
+- no names of well known companies, as far as the code can recognise them
 - a payment page that says the shop is made up, and has no box for a card number
 - three tries for each notification, not ten
 
@@ -116,8 +116,8 @@ make crash   # needs PostgreSQL installed, because it starts and crashes its own
 ```
 
 `make crash` sends 5,000 orders and refunds some of them, while killing the app
-servers and the database. Then it compares the bank's records with our books and
-checks that the shop heard about every payment and refund.
+servers and the database. Then it compares the bank's records with the platform's
+books and checks that the shop heard about every payment and refund.
 
 To watch it happen, start the app with `CRASH_PAGE=yes`. It needs PostgreSQL
 installed too. Both pages use separate copies of the platform, and what dies there
@@ -166,17 +166,17 @@ credentials.
 | `cmd/app` | Starts one app server |
 | `cmd/bank` | Starts the fake bank |
 | `cmd/crashtest` | Breaks everything, then checks the books |
-| `internal/crashlab` | A complete copy of the platform that we can break |
+| `internal/crashlab` | A complete copy of the platform that is safe to break |
 | `internal/payments` | Takes a payment from pending to succeeded. **Start reading here** |
 | `internal/refunds` | Gives back some or all of a payment |
 | `internal/ledger` | The books, and the only code that records money |
 | `internal/jobs` | The to-do list |
-| `internal/checkout` | One order on our payment page |
+| `internal/checkout` | One order on the payment page |
 | `internal/dashboard` | What a shop owner sees about their payments |
 | `deploy` | Everything needed to run it on a server |
 | `web` | All the pages, in TypeScript and React |
 | `internal/notify` | Tells shops what happened, and keeps trying |
-| `internal/bank` | How we talk to a bank |
+| `internal/bank` | How the platform talks to a bank |
 | `internal/api` | The web API |
 | `internal/testshops` | Shops that visitors open, their limits, and deleting them |
 | `internal/merchants` | Shops and API keys |

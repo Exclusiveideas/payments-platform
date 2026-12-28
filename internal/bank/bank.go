@@ -60,7 +60,7 @@ func (c *Client) Charge(ctx context.Context, key string, req ChargeRequest) (Res
 		return "", err
 	}
 	if answer.Result != Approved && answer.Result != Declined {
-		return "", fmt.Errorf("bank gave an answer we don't know: %q", answer.Result)
+		return "", fmt.Errorf("bank gave an unknown answer: %q", answer.Result)
 	}
 	return answer.Result, nil
 }
@@ -75,7 +75,7 @@ func (c *Client) Refund(ctx context.Context, key string, req RefundRequest) erro
 		return err
 	}
 	if answer.Result != Approved {
-		return fmt.Errorf("bank gave an answer we don't know: %q", answer.Result)
+		return fmt.Errorf("bank gave an unknown answer: %q", answer.Result)
 	}
 	return nil
 }
