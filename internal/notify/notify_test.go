@@ -105,6 +105,31 @@ func TestResendIsIdenticalAndSigned(t *testing.T) {
 	}
 }
 
+func TestGivesUpEarlyOnATestShop(t *testing.T) {
+	tries := 0
+	pool, runner, _ := setup(t, func(w http.ResponseWriter, _ *http.Request) {
+		tries++
+		w.WriteHeader(http.StatusTeapot)
+	})
+	if _, err := pool.Exec(context.Background(), `update merchants set expires_at = now() + interval '1 day'`); err != nil {
+		t.Fatal(err)
+	}
+	for range testShopTries + 1 { // the last round finds nothing to do
+		if _, err := runner.RunOne(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(context.Background(), `update jobs set run_at = now()`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if tries != testShopTries {
+		t.Errorf("%d tries, want %d", tries, testShopTries)
+	}
+	if n := count(t, pool, `select count(*) from notifications where gave_up_at is not null`); n != 1 {
+		t.Errorf("gave up on %d, want 1", n)
+	}
+}
+
 func TestGivesUpAfterTheLastTry(t *testing.T) {
 	tries := 0
 	pool, runner, _ := setup(t, func(w http.ResponseWriter, _ *http.Request) {

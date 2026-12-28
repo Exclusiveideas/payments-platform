@@ -14,6 +14,7 @@ import (
 
 	"payments-platform/internal/ledger"
 	"payments-platform/internal/payments"
+	"payments-platform/internal/testshops"
 )
 
 // State is what the payment page shows.
@@ -48,7 +49,10 @@ type Checkout struct {
 	Amount      ledger.Kobo
 	Description string
 	ReturnURL   string
+	ExpiresAt   time.Time
 	State       State
+	// TestShop is true when a visitor made up this shop.
+	TestShop bool
 }
 
 // New is what a shop sends to open a checkout.
@@ -71,21 +75,34 @@ func Create(ctx context.Context, pool *pgxpool.Pool, n New) (c Checkout, created
 	case n.Description == "" || len([]rune(n.Description)) > 200:
 		return c, false, ErrDescription
 	}
-	tag, err := pool.Exec(ctx, `
-		insert into checkouts (merchant_id, idempotency_key, amount, description, return_url)
-		values ($1, $2, $3, $4, $5) on conflict (merchant_id, idempotency_key) do nothing`,
-		n.MerchantID, n.IdempotencyKey, n.Amount, n.Description, n.ReturnURL)
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		// A link can't outlive its shop. "least" ignores the null that a shop
+		// without an end date has.
+		tag, err := tx.Exec(ctx, `
+			insert into checkouts (merchant_id, idempotency_key, amount, description, return_url, expires_at)
+			select id, $2, $3, $4, $5, least(now() + interval '24 hours', expires_at) from merchants where id = $1
+			on conflict (merchant_id, idempotency_key) do nothing`,
+			n.MerchantID, n.IdempotencyKey, n.Amount, n.Description, n.ReturnURL)
+		if err != nil {
+			return err
+		}
+		created = tag.RowsAffected() == 1
+		c, err = get(ctx, tx, `c.merchant_id = $1 and c.idempotency_key = $2`, n.MerchantID, n.IdempotencyKey)
+		if err != nil || !created || !c.TestShop {
+			return err
+		}
+		if err := testshops.CheckText(c.Description); err != nil {
+			return err
+		}
+		return testshops.CheckRoom(ctx, tx, n.MerchantID)
+	})
 	if err != nil {
-		return c, false, err
-	}
-	c, err = get(ctx, pool, `c.merchant_id = $1 and c.idempotency_key = $2`, n.MerchantID, n.IdempotencyKey)
-	if err != nil {
-		return c, false, err
+		return Checkout{}, false, err
 	}
 	if c.Amount != n.Amount || c.Description != n.Description || c.ReturnURL != n.ReturnURL {
 		return Checkout{}, false, payments.ErrKeyReused
 	}
-	return c, tag.RowsAffected() == 1, nil
+	return c, created, nil
 }
 
 // Get returns a checkout by its id.
@@ -100,22 +117,21 @@ type querier interface {
 
 func get(ctx context.Context, q querier, where string, args ...any) (c Checkout, err error) {
 	// A payment that isn't declined always counts. There is at most one of them.
-	var expiresAt time.Time
 	var status *payments.Status // nil when nobody has tried to pay
 	err = q.QueryRow(ctx, `
-		select c.id, c.merchant_id, m.name, c.amount, c.description, c.return_url, c.expires_at,
+		select c.id, c.merchant_id, m.name, c.amount, c.description, c.return_url, c.expires_at, m.expires_at is not null,
 			(select p.status from payments p where p.checkout_id = c.id
 			 order by p.status = 'declined' limit 1)
 		from checkouts c join merchants m on m.id = c.merchant_id
 		where `+where, args...).
-		Scan(&c.ID, &c.MerchantID, &c.Shop, &c.Amount, &c.Description, &c.ReturnURL, &expiresAt, &status)
+		Scan(&c.ID, &c.MerchantID, &c.Shop, &c.Amount, &c.Description, &c.ReturnURL, &c.ExpiresAt, &c.TestShop, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}
 	if err != nil {
 		return c, err
 	}
-	c.State = stateOf(status, time.Now().After(expiresAt))
+	c.State = stateOf(status, time.Now().After(c.ExpiresAt))
 	return c, nil
 }
 

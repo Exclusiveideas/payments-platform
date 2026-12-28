@@ -36,6 +36,10 @@ var waits = []time.Duration{
 	10 * time.Hour, 14 * time.Hour, 20 * time.Hour, 24 * time.Hour,
 }
 
+// testShopTries is how often we try to reach a test shop's server. Its owner is a
+// stranger who may have given us someone else's address, so we stop early.
+const testShopTries = 3
+
 // Event is something a shop wants to know about.
 type Event struct {
 	PaymentID string
@@ -87,17 +91,18 @@ func NewSender(pool *pgxpool.Pool, log *slog.Logger, timeout time.Duration, allo
 type message struct {
 	id, body, url string
 	secret        []byte
+	testShop      bool
 }
 
 // Do is the jobs.Runner function for jobs.NotifyShop.
 func (s *Sender) Do(ctx context.Context, job jobs.Job) error {
 	var m message
 	err := s.pool.QueryRow(ctx, `
-		select n.id, n.body, m.webhook_url, m.webhook_secret
+		select n.id, n.body, m.webhook_url, m.webhook_secret, m.expires_at is not null
 		from notifications n
 		join payments p on p.id = n.payment_id
 		join merchants m on m.id = p.merchant_id
-		where n.payment_id = $1`, job.PaymentID).Scan(&m.id, &m.body, &m.url, &m.secret)
+		where n.payment_id = $1`, job.PaymentID).Scan(&m.id, &m.body, &m.url, &m.secret, &m.testShop)
 	if err != nil {
 		return err
 	}
@@ -111,7 +116,11 @@ func (s *Sender) Do(ctx context.Context, job jobs.Job) error {
 			return jobs.Finish(ctx, tx, job)
 		}
 		s.log.Warn("shop did not accept notification", "notification", m.id, "attempt", job.Attempt, "reason", sendErr)
-		if job.Attempt <= len(waits) {
+		tries := len(waits) + 1
+		if m.testShop {
+			tries = testShopTries
+		}
+		if job.Attempt < tries {
 			return jobs.Retry(ctx, tx, job, waits[job.Attempt-1], sendErr)
 		}
 		if _, err := tx.Exec(ctx, `update notifications set gave_up_at = now() where id = $1`, m.id); err != nil {

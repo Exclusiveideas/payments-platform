@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"net/http"
-	"time"
 
 	"payments-platform/internal/checkout"
 )
@@ -17,24 +16,18 @@ var (
 	errOnlyLooking = errors.New("you're only looking around, so you can't change anything")
 )
 
-// visitor is the session cookie of someone looking around the demo shop's
-// dashboard. It isn't a secret: anyone can have it, and it can only read. Real
-// session tokens are long and random, so none can ever be the same.
-const visitor = "visitor"
-
-func (s *Server) lookAround(w http.ResponseWriter, _ *http.Request) {
-	s.setSession(w, visitor, 12*time.Hour)
-	w.WriteHeader(http.StatusNoContent)
-}
-
+// isVisitor reports whether someone is looking around the demo shop's dashboard.
+// Their page says so in a header, not a cookie, so it leaves the session of a
+// shop they own alone. Anyone may send it: it can only read.
 func (s *Server) isVisitor(r *http.Request) bool {
-	c, err := r.Cookie(sessionCookie)
-	return err == nil && c.Value == visitor && s.DemoShop != 0 && r.Header.Get("Authorization") == ""
+	return s.DemoShop != 0 && r.Header.Get("Look-Around") != "" && r.Header.Get("Authorization") == ""
 }
 
 // site tells the home page what it can offer.
 func (s *Server) site(w http.ResponseWriter, _ *http.Request) {
-	s.send(w, http.StatusOK, map[string]bool{"demo": s.DemoShop != 0, "crash": s.Crash != nil})
+	s.send(w, http.StatusOK, map[string]any{
+		"demo": s.DemoShop != 0, "crash": s.Crash != nil, "test_shop_days": s.TestShopDays,
+	})
 }
 
 // openDemo lets a visitor without an API key try the payment page. The order is

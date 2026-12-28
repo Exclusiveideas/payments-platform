@@ -46,14 +46,16 @@ func TestDemo(t *testing.T) {
 func TestLookAround(t *testing.T) {
 	pool := testdb.New(t)
 	shop, _, _ := testdb.Shop(t, pool)
-	server := func(demoShop int64) func(method, path, body string, cookie *http.Cookie) *http.Response {
+	_, ownKey, _ := testdb.Shop(t, pool)
+	server := func(demoShop int64) func(method, path, body, key string) *http.Response {
 		h := (&api.Server{Pool: pool, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 			Pages: http.NotFoundHandler(), PublicURL: "https://pay.example", DemoShop: demoShop}).Handler()
-		return func(method, path, body string, cookie *http.Cookie) *http.Response {
+		return func(method, path, body, key string) *http.Response {
 			r := httptest.NewRequest(method, path, strings.NewReader(body))
 			r.Header.Set("Idempotency-Key", "one")
-			if cookie != nil {
-				r.AddCookie(cookie)
+			r.Header.Set("Look-Around", "yes")
+			if key != "" {
+				r.Header.Set("Authorization", "Bearer "+key)
 			}
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
@@ -62,34 +64,31 @@ func TestLookAround(t *testing.T) {
 	}
 	on, off := server(shop), server(0)
 
-	in := on("POST", "/public/demo/dashboard", "", nil)
-	if in.StatusCode != http.StatusNoContent || len(in.Cookies()) != 1 {
-		t.Fatalf("look around: status %d, %d cookies", in.StatusCode, len(in.Cookies()))
-	}
-	c := in.Cookies()[0]
 	var summary struct {
 		ReadOnly bool `json:"read_only"`
 	}
-	if err := json.NewDecoder(on("GET", "/v1/summary", "", c).Body).Decode(&summary); err != nil || !summary.ReadOnly {
+	if err := json.NewDecoder(on("GET", "/v1/summary", "", "").Body).Decode(&summary); err != nil || !summary.ReadOnly {
 		t.Errorf("summary: read_only is %v, error %v", summary.ReadOnly, err)
 	}
 
 	pay := `{"amount": 100000, "card_number": "4242 4242 4242 4242"}`
 	link := `{"amount": 100000, "description": "x", "return_url": "https://shop.example"}`
 	for _, try := range []struct {
-		call               func(method, path, body string, cookie *http.Cookie) *http.Response
-		method, path, body string
-		want               int
+		call                    func(method, path, body, key string) *http.Response
+		method, path, body, key string
+		want                    int
 	}{
-		{on, "GET", "/v1/payments", "", http.StatusOK},
-		{on, "GET", "/v1/balance", "", http.StatusOK},
-		{on, "POST", "/v1/payments", pay, http.StatusForbidden},
-		{on, "POST", "/v1/checkouts", link, http.StatusForbidden},
-		{on, "PUT", "/v1/webhook", `{"url": "https://evil.example"}`, http.StatusForbidden},
-		{off, "GET", "/v1/summary", "", http.StatusUnauthorized},
-		{off, "POST", "/public/demo/dashboard", "", http.StatusNotFound},
+		{on, "GET", "/v1/payments", "", "", http.StatusOK},
+		{on, "GET", "/v1/balance", "", "", http.StatusOK},
+		{on, "POST", "/v1/payments", pay, "", http.StatusForbidden},
+		{on, "POST", "/v1/checkouts", link, "", http.StatusForbidden},
+		{on, "PUT", "/v1/webhook", `{"url": "https://evil.example"}`, "", http.StatusForbidden},
+		{on, "DELETE", "/v1/shop", "", "", http.StatusForbidden},
+		{on, "POST", "/v1/payments", pay, ownKey, http.StatusCreated}, // a key always wins
+		{on, "DELETE", "/v1/shop", "", ownKey, http.StatusForbidden},  // not a test shop
+		{off, "GET", "/v1/summary", "", "", http.StatusUnauthorized},
 	} {
-		if got := try.call(try.method, try.path, try.body, c).StatusCode; got != try.want {
+		if got := try.call(try.method, try.path, try.body, try.key).StatusCode; got != try.want {
 			t.Errorf("%s %s: status %d, want %d", try.method, try.path, got, try.want)
 		}
 	}

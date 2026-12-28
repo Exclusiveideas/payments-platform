@@ -8,6 +8,9 @@ export class Refused extends Error {
   }
 }
 
+/** Links for visitors end in ?look. They show the demo shop, even to someone who has a shop. */
+const looking = location.pathname === '/dashboard' && new URLSearchParams(location.search).has('look')
+
 type Options = { method?: string; body?: object; key?: string }
 
 /** Any other problem throws a plain Error: we don't know what happened. */
@@ -15,6 +18,7 @@ async function call<T>(path: string, { method = 'GET', body, key }: Options = {}
   const headers = new Headers()
   if (body) headers.set('Content-Type', 'application/json')
   if (key) headers.set('Idempotency-Key', key)
+  if (looking) headers.set('Look-Around', 'yes')
   const response = await fetch(path, {
     method,
     headers,
@@ -41,6 +45,8 @@ export type Checkout = {
   description: string
   return_url: string
   state: State
+  /** A visitor made up this shop */
+  test_shop: boolean
 }
 
 export const getCheckout = (id: string) => call<Checkout>(`/public/checkouts/${id}`)
@@ -60,6 +66,11 @@ export type Summary = {
   open: number
   /** A visitor to the demo shop, who can't change anything */
   read_only: boolean
+  /** Visitors can open a shop of their own */
+  can_open: boolean
+  /** Only a test shop has these two. It gets deleted at expires_at. */
+  opened_at?: string
+  expires_at?: string
 }
 
 export type Payment = {
@@ -85,8 +96,6 @@ export type Detail = Payment & {
 }
 
 export const signIn = (apiKey: string) => call<void>('/v1/session', { method: 'POST', body: { api_key: apiKey } })
-/** Opens the demo shop's dashboard, for looking only. */
-export const lookAround = () => call<void>('/public/demo/dashboard', { method: 'POST' })
 export const signOut = () => call<void>('/v1/session', { method: 'DELETE' })
 export const getSummary = () => call<Summary>('/v1/summary')
 export const getDetail = (id: string) => call<Detail>(`/v1/payments/${id}/detail`)
@@ -95,9 +104,18 @@ export const listPayments = (status: Status | '', before = '') =>
 
 export type NewLink = { amount: Kobo; description: string; return_url: string }
 
+export type MadeLink = { id: string; url: string; expires_at: string }
+
 /** Send the same key again after a lost reply, and you get the same link back. */
 export const createLink = (link: NewLink, key: string) =>
-  call<{ id: string; url: string }>('/v1/checkouts', { method: 'POST', body: link, key })
+  call<MadeLink>('/v1/checkouts', { method: 'POST', body: link, key })
+
+// A visitor's own shop
+
+export type NewShop = { name: string; api_key: string; expires_at: string }
+
+export const openShop = (name: string) => call<NewShop>('/public/shops', { method: 'POST', body: { name } })
+export const closeShop = () => call<void>('/v1/shop', { method: 'DELETE' })
 
 // The home page: one payment, and the plug of the server that handles it
 
@@ -151,7 +169,12 @@ export const crash = (target: Target) => call<CrashState>(`/public/crash/${targe
 // The home page
 
 /** What this site has switched on. */
-export type Site = { demo: boolean; crash: boolean }
+export type Site = {
+  demo: boolean
+  crash: boolean
+  /** How long a visitor's own shop lasts, or 0 when they can't open one */
+  test_shop_days: number
+}
 
 export const getSite = () => call<Site>('/public/site')
 export const openDemo = () => call<{ url: string }>('/public/demo', { method: 'POST' })

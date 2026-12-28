@@ -18,6 +18,7 @@ import (
 	"payments-platform/internal/merchants"
 	"payments-platform/internal/notify"
 	"payments-platform/internal/payments"
+	"payments-platform/internal/testshops"
 )
 
 // Server answers API requests.
@@ -38,6 +39,15 @@ type Server struct {
 	Plugs *crashlab.Plugs
 	// DemoShop is the shop that visitors can buy from on the home page, or 0.
 	DemoShop int64
+	// TestShopDays is how long a visitor's own shop lasts. With 0, visitors
+	// can't open one.
+	TestShopDays int
+	// BehindProxy means every request comes through our own proxy, which puts
+	// the visitor's address in X-Forwarded-For. Without a proxy, visitors could
+	// write anything there, so it must stay off.
+	BehindProxy bool
+
+	opened perNetwork // test shops opened today
 }
 
 // Handler returns all the routes.
@@ -61,8 +71,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /public/site", s.site)
 	if s.DemoShop != 0 {
 		mux.HandleFunc("POST /public/demo", s.openDemo)
-		mux.HandleFunc("POST /public/demo/dashboard", s.lookAround)
 	}
+	if s.TestShopDays > 0 {
+		mux.HandleFunc("POST /public/shops", s.openShop)
+		mux.Handle("GET /open", s.Pages)
+	}
+	mux.HandleFunc("DELETE /v1/shop", s.withShop(s.closeShop))
 	mux.Handle("GET /{$}", s.Pages)
 	mux.Handle("GET /pay/{id}", s.Pages)
 	mux.Handle("GET /dashboard", s.Pages)
@@ -238,6 +252,13 @@ var userErrors = map[error]int{
 
 	errDemoBusy:    http.StatusTooManyRequests,
 	errOnlyLooking: http.StatusForbidden,
+
+	testshops.ErrName:        http.StatusUnprocessableEntity,
+	testshops.ErrRealName:    http.StatusUnprocessableEntity,
+	testshops.ErrFull:        http.StatusTooManyRequests,
+	testshops.ErrAllTaken:    http.StatusTooManyRequests,
+	testshops.ErrNotTestShop: http.StatusForbidden,
+	errEnoughShops:           http.StatusTooManyRequests,
 
 	checkout.ErrNotFound:    http.StatusNotFound,
 	checkout.ErrExpired:     http.StatusGone,

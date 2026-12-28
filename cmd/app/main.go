@@ -4,6 +4,7 @@
 //
 //	app                          start a server
 //	app create-shop "Ada's Shop" add a shop and print its API key
+//	app close-shop PAYMENT_LINK  delete the test shop that a payment link belongs to
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +26,7 @@ import (
 
 	"payments-platform/internal/api"
 	"payments-platform/internal/bank"
+	"payments-platform/internal/checkout"
 	"payments-platform/internal/crashlab"
 	"payments-platform/internal/db"
 	"payments-platform/internal/jobs"
@@ -31,6 +34,7 @@ import (
 	"payments-platform/internal/merchants"
 	"payments-platform/internal/notify"
 	"payments-platform/internal/payments"
+	"payments-platform/internal/testshops"
 	"payments-platform/web"
 )
 
@@ -60,8 +64,19 @@ func run() error {
 		fmt.Println(key)
 		return nil
 	}
+	if len(os.Args) == 3 && os.Args[1] == "close-shop" {
+		c, err := checkout.Get(ctx, pool, path.Base(os.Args[2]))
+		if err != nil {
+			return err
+		}
+		if err := testshops.Close(ctx, pool, c.MerchantID); err != nil {
+			return err
+		}
+		fmt.Printf("%s is closed, and its links have stopped working\n", c.Shop)
+		return nil
+	}
 	if len(os.Args) > 1 {
-		return errors.New(`usage: app, or app create-shop "name"`)
+		return errors.New(`usage: app, or app create-shop "name", or app close-shop PAYMENT_LINK`)
 	}
 	return serve(ctx, pool)
 }
@@ -82,6 +97,10 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 	workers, err := strconv.Atoi(env("WORKERS", "10"))
 	if err != nil {
 		return fmt.Errorf("WORKERS: %w", err)
+	}
+	testShopDays, err := strconv.Atoi(env("TEST_SHOP_DAYS", "0"))
+	if err != nil {
+		return fmt.Errorf("TEST_SHOP_DAYS: %w", err)
 	}
 	if borrowFor <= max(bankTimeout, shopTimeout) {
 		return errors.New("JOB_BORROW must be longer than BANK_TIMEOUT and SHOP_TIMEOUT")
@@ -123,7 +142,8 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 	srv := &http.Server{
 		Addr: env("ADDR", "127.0.0.1:8080"),
 		Handler: (&api.Server{Pool: pool, Log: log, Pages: web.Handler(publicURL), PublicURL: publicURL,
-			AllowLocalURLs: allowLocal, Crash: crash, Plugs: plugs, DemoShop: demoShop}).Handler(),
+			AllowLocalURLs: allowLocal, Crash: crash, Plugs: plugs, DemoShop: demoShop,
+			TestShopDays: testShopDays, BehindProxy: env("BEHIND_PROXY", "no") == "yes"}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
@@ -137,7 +157,24 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 	for _, r := range runners {
 		background.Go(func() { r.Run(ctx, workers) })
 	}
-	background.Go(func() { addUpBusyAccounts(ctx, pool, log) })
+	background.Go(func() {
+		every(ctx, time.Second, func() {
+			if err := ledger.AddUpBusyAccounts(ctx, pool); err != nil && ctx.Err() == nil {
+				log.Error("add up busy accounts", "error", err)
+			}
+		})
+	})
+	background.Go(func() {
+		every(ctx, 30*time.Second, func() {
+			deleted, err := testshops.Clean(ctx, pool)
+			if err != nil && ctx.Err() == nil {
+				log.Error("delete old test shops", "error", err)
+			}
+			if deleted > 0 {
+				log.Info("deleted old test shops", "shops", deleted)
+			}
+		})
+	})
 
 	failed := make(chan error, 1)
 	go func() {
@@ -158,17 +195,16 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 	return err
 }
 
-func addUpBusyAccounts(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
-	tick := time.NewTicker(time.Second)
+// every calls do again and again, with a pause in between, until ctx is cancelled.
+func every(ctx context.Context, pause time.Duration, do func()) {
+	tick := time.NewTicker(pause)
 	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if err := ledger.AddUpBusyAccounts(ctx, pool); err != nil && ctx.Err() == nil {
-				log.Error("add up busy accounts", "error", err)
-			}
+			do()
 		}
 	}
 }

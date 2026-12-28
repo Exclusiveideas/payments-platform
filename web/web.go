@@ -21,6 +21,8 @@ var about = map[string]struct{ title, text string }{
 		"A payment system you can break. Buy the sandals, kill the server halfway, and see if it charges you twice."},
 	"/crash": {"Black out the market",
 		"300 payments, three servers and a database. Cut the power to any of them and see if anyone pays twice."},
+	"/open": {"Open a test shop",
+		"Name a shop, make a payment link and get paid in test money. No email, no password, and it deletes itself."},
 	"/how": {"How a payment survives a crash",
 		"Every place a server can die during a payment, and what saves the money each time. Built with Go and PostgreSQL."},
 }
@@ -67,7 +69,7 @@ func Handler(publicURL string) http.Handler {
 		}
 		// Only our own code may run here, and no other site may put this page in
 		// a frame to trick people into clicking.
-		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'")
 		h.Set("Referrer-Policy", "no-referrer") // the checkout id is in our address
 		h.Set("Cache-Control", "no-store")
 		h.Set("Content-Type", "text/html; charset=utf-8")

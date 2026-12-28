@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { openDemo, Refused, type Site } from './api'
+import { ownShop } from './shop'
 import { sentence } from './text'
 import './top.css'
 
@@ -24,8 +25,18 @@ export default function Top({ site }: { site?: Site }) {
           Pull the plug
         </a>
         {site?.crash && <a href="/crash">The market</a>}
-        {site?.demo && <button onClick={checkout}>Checkout</button>}
-        <a href="/dashboard?look">Dashboard</a>
+        {site?.test_shop_days ? (
+          ownShop()?.open ? (
+            <a href="/dashboard">Your shop</a>
+          ) : (
+            <a href="/open" aria-current={here('/open')}>
+              Open a shop
+            </a>
+          )
+        ) : (
+          site?.demo && <button onClick={checkout}>Checkout</button>
+        )}
+        <a href="/dashboard?look">{site?.test_shop_days ? 'Demo shop' : 'Dashboard'}</a>
         <a href="/how" aria-current={here('/how')}>
           How it works
         </a>

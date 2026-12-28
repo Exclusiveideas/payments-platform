@@ -1,23 +1,30 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { renderSVG } from 'uqr'
 import {
+  closeShop,
   createLink,
+  getCheckout,
   getDetail,
   getSite,
   getSummary,
   listPayments,
-  lookAround,
   openDemo,
   Refused,
   signIn,
   signOut,
   type Detail,
+  type Checkout,
+  type MadeLink,
   type NewLink,
   type Payment,
+  type Site,
   type Status,
   type Summary,
 } from './api'
+import Copy from './Copy'
 import './dashboard.css'
-import { money, sentence, when } from './text'
+import { ownShop, rememberShop } from './shop'
+import { moment, money, sentence, timeLeft, when } from './text'
 
 const statusNames: Record<Status, string> = {
   succeeded: 'Paid',
@@ -27,9 +34,6 @@ const statusNames: Record<Status, string> = {
 }
 
 const cardNames: Record<string, string> = { test_ok: 'Test card 4242', test_declined: 'Test card 0002' }
-
-/** Links for visitors end in ?look. They open the demo shop without a key. */
-const wantsToLook = () => new URLSearchParams(location.search).has('look')
 
 const isSignedOut = (error: unknown) => error instanceof Refused && error.status === 401
 
@@ -41,7 +45,7 @@ export default function Dashboard() {
   const [payments, setPayments] = useState<Payment[]>()
   const [more, setMore] = useState<boolean>()
   const [selected, setSelected] = useState<string>()
-  const [linking, setLinking] = useState(false)
+  const [sheet, setSheet] = useState<'link' | 'code' | 'ending' | 'leaving'>()
   const [problem, setProblem] = useState('')
 
   // Fetch the newest payments now, then every 3 seconds while someone is looking.
@@ -94,13 +98,17 @@ export default function Dashboard() {
   async function leave() {
     try {
       await signOut()
-      history.replaceState(null, '', '/dashboard')
-      setSummary(undefined)
-      setPayments(undefined)
-      setSignedOut(true)
+      showSignIn()
     } catch {
       setOffline(true) // still signed in, so don't pretend otherwise
     }
+  }
+
+  function showSignIn() {
+    setSheet(undefined)
+    setSummary(undefined)
+    setPayments(undefined)
+    setSignedOut(true)
   }
 
   async function buy() {
@@ -115,6 +123,9 @@ export default function Dashboard() {
   if (signedOut) return <SignIn onDone={() => setSignedOut(false)} />
   if (!summary) return <p className="loading">{offline ? "Can't connect. We keep trying." : 'Loading'}</p>
 
+  const own = summary.expires_at !== undefined
+  const close = () => setSheet(undefined)
+
   return (
     <div className="dash">
       <header>
@@ -122,15 +133,19 @@ export default function Dashboard() {
           <strong>{summary.shop}</strong>
           <span className="mode">Test mode</span>
           <nav aria-label="This project">
-            {summary.read_only && (
+            {summary.read_only ? (
               <>
                 <a href="/">Pull the plug</a>
                 <a href="/how">How it works</a>
+                <a href="/dashboard">Use an API key</a>
+              </>
+            ) : (
+              <>
+                <a href="/">Home</a>
+                <button onClick={() => setSheet('code')}>Use it from code</button>
+                <button onClick={own ? () => setSheet('leaving') : leave}>Sign out</button>
               </>
             )}
-            <button className="plain" onClick={leave}>
-              {summary.read_only ? 'Use an API key' : 'Sign out'}
-            </button>
           </nav>
         </div>
         {summary.read_only && (
@@ -142,6 +157,11 @@ export default function Dashboard() {
             <button className="button" onClick={buy}>
               Buy the sandals
             </button>
+            {summary.can_open && (
+              <a className="button alt" href="/open">
+                Open your own shop
+              </a>
+            )}
           </div>
         )}
         <div className="totals">
@@ -169,6 +189,9 @@ export default function Dashboard() {
           </dl>
         </div>
       </header>
+      {summary.opened_at && summary.expires_at && (
+        <Ending from={summary.opened_at} until={summary.expires_at} onAsk={() => setSheet('ending')} />
+      )}
       {offline && (
         <p className="offline" role="status">
           Connection lost. These numbers may be out of date. We keep trying.
@@ -185,8 +208,8 @@ export default function Dashboard() {
               </button>
             ))}
           </div>
-          {!summary.read_only && (
-            <button className="button" onClick={() => setLinking(true)}>
+          {!summary.read_only && !(own && payments?.length === 0) && (
+            <button className="button" onClick={() => setSheet('link')}>
               New payment link
             </button>
           )}
@@ -196,6 +219,7 @@ export default function Dashboard() {
             payments={payments}
             filtered={filter !== ''}
             visitor={summary.read_only}
+            onSell={own ? () => setSheet('link') : undefined}
             onSelect={setSelected}
           />
         )}
@@ -206,7 +230,22 @@ export default function Dashboard() {
         )}
       </main>
       {selected && <PaymentDialog key={selected} id={selected} onClose={() => setSelected(undefined)} />}
-      {linking && <LinkDialog onClose={() => setLinking(false)} />}
+      {sheet === 'link' && <LinkDialog testShop={own} onClose={close} />}
+      {sheet === 'code' && <CodeDialog testShop={own} onClose={close} />}
+      {sheet === 'leaving' && (
+        <Dialog title="Do you have your key?" onClose={close}>
+          <p>You need this shop’s API key to come back. We only showed it when you opened the shop.</p>
+          <button className="button" onClick={leave}>
+            I have it, sign out
+          </button>
+          <button className="button alt" onClick={close}>
+            Stay
+          </button>
+        </Dialog>
+      )}
+      {sheet === 'ending' && summary.expires_at && (
+        <EndingDialog shop={summary.shop} until={summary.expires_at} onClose={close} onDeleted={showSignIn} />
+      )}
     </div>
   )
 }
@@ -220,9 +259,150 @@ function merge(newest: Payment[], old: Payment[] = []): Payment[] {
   return last < 0 ? newest : [...newest, ...old.slice(last + 1)]
 }
 
-type TableProps = { payments: Payment[]; filtered: boolean; visitor: boolean; onSelect: (id: string) => void }
+/** How long a test shop has left, with one piece for each day. */
+function Ending({ from, until, onAsk }: { from: string; until: string; onAsk: () => void }) {
+  const day = 24 * 60 * 60 * 1000
+  const [start, end, now] = [Date.parse(from), Date.parse(until), Date.now()]
+  const days = Math.max(1, Math.round((end - start) / day))
+  const soon = end - now < day
+  return (
+    <section className={soon ? 'ends soon' : 'ends'} aria-label="When this shop gets deleted">
+      <div className="days" aria-hidden="true">
+        {Array.from({ length: days }, (_, i) => {
+          const left = Math.min(1, Math.max(0, (end - (days - 1 - i) * day - now) / day))
+          return (
+            <i key={i}>
+              <b style={{ width: `${left * 100}%` }} />
+            </i>
+          )
+        })}
+      </div>
+      <p>
+        <b>{timeLeft(until)} left.</b> This is a test shop, so we delete it on {moment(until)}.
+      </p>
+      <button className="plain" onClick={onAsk}>
+        What gets deleted?
+      </button>
+    </section>
+  )
+}
 
-function PaymentTable({ payments, filtered, visitor, onSelect }: TableProps) {
+type EndingProps = { shop: string; until: string; onClose: () => void; onDeleted: () => void }
+
+function EndingDialog({ shop, until, onClose, onDeleted }: EndingProps) {
+  const [sure, setSure] = useState(false)
+  const [problem, setProblem] = useState('')
+
+  async function remove() {
+    try {
+      await closeShop()
+      rememberShop({ name: shop, until: new Date().toISOString() })
+      onDeleted()
+    } catch {
+      setProblem("We couldn't delete it. Try again.")
+    }
+  }
+
+  return (
+    <Dialog title="When your shop goes" onClose={onClose}>
+      <p>It closes on {moment(until)}. A few minutes later, all of this is gone for good:</p>
+      <ul className="gone">
+        <li>the name, the key and this dashboard</li>
+        <li>your payment links, used or not</li>
+        <li>what each payment was for, and the address you gave us for messages</li>
+      </ul>
+      <p>The amounts stay in our books, without a name. Books can only be added to.</p>
+      <p>You can’t make it last longer, but you can open another one.</p>
+      <div role="alert">{problem && <p className="problem">{problem}</p>}</div>
+      {sure ? (
+        <button className="button danger" onClick={remove}>
+          Yes, delete {shop} now
+        </button>
+      ) : (
+        <button className="button alt" onClick={() => setSure(true)}>
+          Delete it now
+        </button>
+      )}
+    </Dialog>
+  )
+}
+
+function CodeDialog({ testShop, onClose }: { testShop: boolean; onClose: () => void }) {
+  const auth = `-H "Authorization: Bearer YOUR_KEY"`
+  const examples = [
+    {
+      title: 'Take a payment',
+      text: 'Amounts are in kobo, so 500000 is ₦5,000. Send the same Idempotency-Key again and you get the same payment back, never a second one.',
+      code: `curl ${location.origin}/v1/payments \\
+  ${auth} \\
+  -H "Idempotency-Key: order-1" \\
+  -d '{"amount": 500000, "card_number": "4242 4242 4242 4242"}'`,
+    },
+    {
+      title: 'Send a customer to our payment page',
+      text: 'This returns a url to send them to. A return_url on http://localhost works too.',
+      code: `curl ${location.origin}/v1/checkouts \\
+  ${auth} \\
+  -H "Idempotency-Key: order-2" \\
+  -d '{"amount": 500000, "description": "Cake", "return_url": "http://localhost:3000/thanks"}'`,
+    },
+    {
+      title: 'Hear about each payment',
+      text: `We post a signed message to this address when a payment succeeds or is declined. It has to be a public https address.${testShop ? ' For a test shop, we try three times.' : ''}`,
+      code: `curl -X PUT ${location.origin}/v1/webhook \\
+  ${auth} \\
+  -d '{"url": "https://your-server.example/payments"}'`,
+    },
+  ]
+  return (
+    <Dialog title="Use it from code" onClose={onClose}>
+      <p>Put your shop’s key where it says YOUR_KEY. Everything shows up in this dashboard.</p>
+      {examples.map(({ title, text, code }) => (
+        <section key={title} className="sheet-part">
+          <h3>{title}</h3>
+          <p>{text}</p>
+          <Copy text={code} label="Copy">
+            <pre tabIndex={0}>{code}</pre>
+          </Copy>
+        </section>
+      ))}
+    </Dialog>
+  )
+}
+
+type TableProps = {
+  payments: Payment[]
+  filtered: boolean
+  visitor: boolean
+  /** Only a test shop has this. It makes the first payment link. */
+  onSell?: () => void
+  onSelect: (id: string) => void
+}
+
+function PaymentTable({ payments, filtered, visitor, onSell, onSelect }: TableProps) {
+  // Payments that arrive on top while someone is looking light up for a moment.
+  const seen = useRef<Set<string>>(null)
+  const firstSeen = payments.findIndex((p) => seen.current?.has(p.id))
+  const isFresh = (i: number) => seen.current !== null && (firstSeen < 0 || i < firstSeen)
+  useEffect(() => {
+    seen.current ??= new Set()
+    const timer = setTimeout(() => payments.forEach((p) => seen.current!.add(p.id)), seen.current.size ? 2500 : 0)
+    return () => clearTimeout(timer)
+  }, [payments])
+
+  if (payments.length === 0 && !filtered && onSell)
+    return (
+      <div className="first">
+        <h3>Your shop is ready. Sell something.</h3>
+        <p>
+          Make a payment link, open it on your phone or send it to a friend, and pay with a test card. The payment shows
+          up here by itself.
+        </p>
+        <button className="button" onClick={onSell}>
+          Make a payment link
+        </button>
+      </div>
+    )
   if (payments.length === 0)
     return (
       <p className="empty">
@@ -245,8 +425,8 @@ function PaymentTable({ payments, filtered, visitor, onSelect }: TableProps) {
         </tr>
       </thead>
       <tbody>
-        {payments.map((p) => (
-          <tr key={p.id} onClick={() => onSelect(p.id)}>
+        {payments.map((p, i) => (
+          <tr key={p.id} className={isFresh(i) ? 'fresh' : ''} onClick={() => onSelect(p.id)}>
             <td>
               <button className="open">{p.description || 'API payment'}</button>
             </td>
@@ -347,14 +527,32 @@ function PaymentDialog({ id, onClose }: { id: string; onClose: () => void }) {
   )
 }
 
-function LinkDialog({ onClose }: { onClose: () => void }) {
+function LinkDialog({ testShop, onClose }: { testShop: boolean; onClose: () => void }) {
   // One key for as long as the form says the same thing. If a reply gets lost
   // and the person tries again, they get the same link, not a second one.
   const sent = useRef({ form: '', key: '' })
-  const [url, setUrl] = useState('')
+  const [made, setMade] = useState<MadeLink>()
+  const [paid, setPaid] = useState<Checkout>()
   const [problem, setProblem] = useState('')
-  const [copied, setCopied] = useState(false)
   const [sending, setSending] = useState(false)
+
+  // The customer may be paying on their phone while this is still open.
+  useEffect(() => {
+    if (!made || paid) return
+    let current = true
+    const timer = setInterval(async () => {
+      try {
+        const latest = await getCheckout(made.id)
+        if (current && latest.state === 'paid') setPaid(latest)
+      } catch {
+        // The payments list says when we're offline.
+      }
+    }, 1500)
+    return () => {
+      current = false
+      clearInterval(timer)
+    }
+  }, [made, paid])
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -362,52 +560,84 @@ function LinkDialog({ onClose }: { onClose: () => void }) {
     const link: NewLink = {
       amount: Math.round(Number(form.get('amount')) * 100),
       description: String(form.get('description')),
-      return_url: String(form.get('return_url')),
+      // A test shop has no website, so its customers can open a shop of their own.
+      return_url: testShop ? `${location.origin}/open` : String(form.get('return_url')),
     }
     const text = JSON.stringify(link)
     if (sent.current.form !== text) sent.current = { form: text, key: `link ${crypto.randomUUID()}` }
     setProblem('')
     setSending(true)
     try {
-      setUrl((await createLink(link, sent.current.key)).url)
+      setMade(await createLink(link, sent.current.key))
     } catch (error) {
       setProblem(error instanceof Refused ? sentence(error.message) : "We couldn't reach the server. Try again.")
     }
     setSending(false)
   }
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopied(true)
-    } catch {
-      setProblem("Your browser didn't let us copy it. Select the link and copy it yourself.")
-    }
-  }
+  if (paid)
+    return (
+      <Dialog title="You got paid" onClose={onClose}>
+        <div role="status">
+          <p>
+            Someone just paid <b>{money(paid.amount)}</b> for {paid.description}.
+          </p>
+        </div>
+        <button className="button" onClick={onClose}>
+          See it in your shop
+        </button>
+      </Dialog>
+    )
 
   return (
-    <Dialog title={url ? 'Your link is ready' : 'New payment link'} onClose={onClose}>
+    <Dialog title={made ? 'Your link is ready' : 'New payment link'} onClose={onClose}>
       <div role="alert">{problem && <p className="problem">{problem}</p>}</div>
-      {url ? (
+      {made ? (
         <>
-          <p>Send it to your customer. It works for 24 hours and can only be paid once.</p>
-          <input readOnly value={url} aria-label="Payment link" onFocus={(event) => event.target.select()} />
-          <button className="button" onClick={copy}>
-            {copied ? 'Copied' : 'Copy link'}
-          </button>
-          <a href={url} target="_blank" rel="noreferrer">
-            Open the payment page
+          {onPhone ? (
+            <p>Send the link to a friend, or pay it yourself.</p>
+          ) : (
+            <>
+              <p>Scan this with your phone, or send the link to a friend.</p>
+              <img className="qr" alt="Code that opens the payment page" src={qr(made.url)} />
+            </>
+          )}
+          <Copy text={made.url} label="Copy link">
+            <input readOnly value={made.url} aria-label="Payment link" onFocus={(event) => event.target.select()} />
+          </Copy>
+          <a href={made.url} target="_blank" rel="noreferrer">
+            Open the payment page here
           </a>
+          <p className="hint">It works until {moment(made.expires_at)}, and can only be paid once.</p>
         </>
       ) : (
         <form onSubmit={create}>
-          <label htmlFor="amount">Amount in naira</label>
-          <input id="amount" name="amount" type="number" min="100" max="10000000" step="0.01" required />
           <label htmlFor="description">What it's for</label>
-          <input id="description" name="description" maxLength={200} placeholder="Leather sandals, size 42" required />
-          <label htmlFor="return_url">Your website</label>
-          <input id="return_url" name="return_url" type="url" placeholder="https://" required />
-          <p className="hint">Customers go back here after paying.</p>
+          <input
+            id="description"
+            name="description"
+            maxLength={200}
+            placeholder={testShop ? 'Birthday cake' : 'Leather sandals, size 42'}
+            required
+          />
+          <label htmlFor="amount">Amount in naira</label>
+          <input
+            id="amount"
+            name="amount"
+            type="number"
+            min="100"
+            max="10000000"
+            step="0.01"
+            placeholder="5000"
+            required
+          />
+          {!testShop && (
+            <>
+              <label htmlFor="return_url">Your website</label>
+              <input id="return_url" name="return_url" type="url" placeholder="https://" required />
+              <p className="hint">Customers go back here after paying.</p>
+            </>
+          )}
           <button className="button" disabled={sending}>
             {sending ? 'Creating' : 'Create link'}
           </button>
@@ -416,6 +646,12 @@ function LinkDialog({ onClose }: { onClose: () => void }) {
     </Dialog>
   )
 }
+
+/** Nobody can scan a code on the phone they're holding. */
+const onPhone = matchMedia('(pointer: coarse) and (max-width: 700px)').matches
+
+/** A QR code as a picture. Our security rules only allow pictures from a data: address. */
+const qr = (text: string) => `data:image/svg+xml,${encodeURIComponent(renderSVG(text, { border: 0 }))}`
 
 /** The browser's own dialog: it traps focus, and closes with Escape. */
 function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
@@ -443,29 +679,17 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
 function SignIn({ onDone }: { onDone: () => void }) {
   const [problem, setProblem] = useState('')
   const [sending, setSending] = useState(false)
-  const [demo, setDemo] = useState(false)
+  const [site, setSite] = useState<Site>()
+  const [closed] = useState(() => {
+    const shop = ownShop()
+    return shop && !shop.open ? shop.name : undefined
+  })
 
   useEffect(() => {
-    let current = true
     getSite()
-      .then((site) => {
-        if (!current) return
-        setDemo(site.demo)
-        if (site.demo && wantsToLook()) look()
-      })
+      .then(setSite)
       .catch(() => {}) // people with a key can still sign in
-    return () => void (current = false)
   }, [])
-
-  async function look() {
-    setProblem('')
-    try {
-      await lookAround()
-      onDone()
-    } catch {
-      setProblem("We couldn't open the demo shop. Try again.")
-    }
-  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -485,19 +709,28 @@ function SignIn({ onDone }: { onDone: () => void }) {
     <main className="signin">
       <div>
         <a href="/">Back to the home page</a>
-        <h1>See what the shop sees</h1>
-        <div role="alert">{problem && <p className="problem">{problem}</p>}</div>
-        {demo && (
-          <>
-            <p>Look around a demo shop. You don’t need an account.</p>
-            <button className="button" onClick={look}>
-              Look around
-            </button>
-          </>
+        <h1>{closed ? `${closed} has closed` : 'See what the shop sees'}</h1>
+        <p>
+          {closed
+            ? 'We deleted it, with its key and its links. Thanks for trying it out.'
+            : site?.test_shop_days
+              ? 'Open a shop of your own, or look around ours. You don’t need an account.'
+              : site?.demo && 'Look around a demo shop. You don’t need an account.'}
+        </p>
+        {!!site?.test_shop_days && (
+          <a className="button" href="/open">
+            {closed ? 'Open another shop' : 'Open a test shop'}
+          </a>
+        )}
+        {site?.demo && (
+          <a className="button alt" href="/dashboard?look">
+            Look around our demo shop
+          </a>
         )}
       </div>
       <form onSubmit={submit}>
         <h2>Have a shop here?</h2>
+        <div role="alert">{problem && <p className="problem">{problem}</p>}</div>
         <label htmlFor="api_key">API key</label>
         <input id="api_key" name="api_key" type="password" autoComplete="off" placeholder="sk_test_" required />
         <button className="button alt" disabled={sending}>

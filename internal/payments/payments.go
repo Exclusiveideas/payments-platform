@@ -20,6 +20,7 @@ import (
 
 	"payments-platform/internal/jobs"
 	"payments-platform/internal/ledger"
+	"payments-platform/internal/testshops"
 )
 
 // Status is where a payment has got to.
@@ -118,6 +119,9 @@ func CreateIn(ctx context.Context, tx pgx.Tx, n NewPayment) (p Payment, created 
 		on conflict (merchant_id, idempotency_key) do nothing
 		returning `+columns, n.MerchantID, n.IdempotencyKey, n.Amount, card, n.CheckoutID))
 	if err == nil {
+		if err := testshops.CheckRoom(ctx, tx, n.MerchantID); err != nil {
+			return Payment{}, false, err
+		}
 		return p, true, jobs.Add(ctx, tx, jobs.ChargePayment, p.ID)
 	}
 	if !errors.Is(err, ErrNotFound) {
