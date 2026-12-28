@@ -100,6 +100,8 @@ export type Detail = Payment & {
     next_try_at: string | null
   }[]
   refunds: { id: string; amount: Kobo; status: Status; updated_at: string }[]
+  /** The customer's payment page. Missing for payments made from code. */
+  receipt_url?: string
 }
 
 export const signIn = (apiKey: string) => call<void>('/v1/session', { method: 'POST', body: { api_key: apiKey } })
