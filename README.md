@@ -4,6 +4,8 @@ A payment system that charges each order once and keeps books that balance, even
 when its servers and database crash halfway through. **Test money only.** It
 accepts two test card numbers and refuses all others.
 
+Try it at [pay.muftau.dev](https://pay.muftau.dev).
+
 ## How it works
 
 1. A shop sends a payment. We save it and a job to charge it in one transaction.
@@ -20,6 +22,8 @@ finishes it.
 You need Go 1.27 or later, Node 22 or later, and Docker.
 
 ```sh
+git clone https://github.com/Exclusiveideas/payments-platform.git
+cd payments-platform
 docker compose up -d
 make web build
 ./bin/bank -file bin/bank.jsonl &     # the fake bank, which remembers what it did
@@ -177,3 +181,7 @@ credentials.
 | `internal/testshops` | Shops that visitors open, their limits, and deleting them |
 | `internal/merchants` | Shops and API keys |
 | `internal/db/migrations` | The tables, and the rules the database enforces |
+
+## License
+
+[MIT](LICENSE)
