@@ -7,7 +7,7 @@ import './style.css'
 // Each page is its own download, so shoppers don't wait for dashboard code.
 const CheckoutPage = lazy(() => import('./CheckoutPage'))
 const Dashboard = lazy(() => import('./Dashboard'))
-const CrashPage = lazy(() => import('./CrashPage'))
+const MarketPage = lazy(() => import('./MarketPage'))
 
 const HomePage = lazy(() => import('./HomePage'))
 
@@ -16,9 +16,16 @@ const checkoutId = location.pathname.match(/^\/pay\/([\w-]+)$/)?.[1]
 function page() {
   if (location.pathname === '/') return <HomePage />
   if (location.pathname === '/dashboard') return <Dashboard />
-  if (location.pathname === '/crash') return <CrashPage />
+  if (location.pathname === '/crash') return <MarketPage />
   return <CheckoutPage id={checkoutId ?? ''} />
 }
+
+const titles: Record<string, string> = {
+  '/': 'Pull the plug on a payment',
+  '/crash': 'Black out the market',
+  '/dashboard': 'Dashboard',
+}
+document.title = titles[location.pathname] ?? 'Checkout'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

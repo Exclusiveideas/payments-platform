@@ -78,10 +78,18 @@ make crash   # needs PostgreSQL installed, because it starts and crashes its own
 then compares the bank's records with our books and checks that the shop heard
 about every payment.
 
-To watch it happen, start the app with `CRASH_PAGE=yes` and open
-`localhost:8080/crash`. Anyone who visits can kill the servers and the database of
-a separate copy of the platform, then see whether the books still match. It needs
-PostgreSQL installed too. Each copy of the app would run its own show, so turn it
+To watch it happen, start the app with `CRASH_PAGE=yes`. It needs PostgreSQL
+installed too. Both pages use separate copies of the platform, and what dies there
+is a real program, killed without warning:
+
+- **Pull the plug** (`localhost:8080`): you make one payment, and pull the plug of
+  the server that handles it. A second server finishes the job. Each visitor gets
+  their own database and servers, for up to six visitors at a time.
+- **The market** (`localhost:8080/crash`): 300 orders, drawn as motorbikes. Turn
+  off any server or the database, then see whether the books still match. Everyone
+  watches the same run.
+
+Each copy of the app would run its own show, so turn it
 on for one only.
 
 ## Put it online
@@ -97,7 +105,7 @@ docker compose exec app app create-shop "Ada's Shoes"    # prints an API key
 ```
 
 Add `DEMO_API_KEY=` and that key to `deploy/.env`, then run `docker compose up -d`
-again. Visitors can now buy from that shop on the home page, and you can watch
+again. The home page now links to a checkout from that shop, and you can watch
 their payments at `/dashboard` with the same key.
 
 To update, run `git pull` and `docker compose up -d --build`.

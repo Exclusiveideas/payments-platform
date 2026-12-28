@@ -6,6 +6,34 @@ import (
 	"payments-platform/internal/crashlab"
 )
 
+// The home page gives each visitor one payment, and a plug to pull under it.
+
+func (s *Server) openPlug(w http.ResponseWriter, r *http.Request) {
+	id, err := s.Plugs.Open(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.send(w, http.StatusCreated, map[string]string{"id": id})
+}
+
+func (s *Server) plugState(w http.ResponseWriter, r *http.Request) {
+	s.sendPlug(w, r, s.Plugs.State)
+}
+
+func (s *Server) pullPlug(w http.ResponseWriter, r *http.Request) {
+	s.sendPlug(w, r, s.Plugs.Pull)
+}
+
+func (s *Server) sendPlug(w http.ResponseWriter, r *http.Request, do func(id string) (crashlab.PlugState, error)) {
+	state, err := do(r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.send(w, http.StatusOK, state)
+}
+
 // The "crash it" page is open to everyone. A visitor can start a run and choose
 // what to crash, and nothing else.
 

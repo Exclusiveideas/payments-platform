@@ -33,6 +33,9 @@ type Server struct {
 	AllowLocalURLs bool
 	// Crash runs the "crash it" page. Without it, there is no such page.
 	Crash *crashlab.Show
+	// Plugs lets visitors crash a payment of their own on the home page. It
+	// comes with Crash.
+	Plugs *crashlab.Plugs
 	// DemoShop is the shop that visitors can buy from on the home page, or 0.
 	DemoShop int64
 }
@@ -68,6 +71,11 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET /public/crash", s.crashState)
 		mux.HandleFunc("POST /public/crash/run", s.startCrashRun)
 		mux.HandleFunc("POST /public/crash/{what}", s.crashSomething)
+	}
+	if s.Plugs != nil {
+		mux.HandleFunc("POST /public/plug", s.openPlug)
+		mux.HandleFunc("GET /public/plug/{id}", s.plugState)
+		mux.HandleFunc("POST /public/plug/{id}/pull", s.pullPlug)
 	}
 	// Browsers send cookies along with requests that other sites start. This
 	// refuses any such request that could change something.
@@ -215,6 +223,8 @@ var userErrors = map[error]int{
 
 	crashlab.ErrNotNow:      http.StatusConflict,
 	crashlab.ErrAlreadyDown: http.StatusConflict,
+	crashlab.ErrPlugsBusy:   http.StatusTooManyRequests,
+	crashlab.ErrNoPlug:      http.StatusNotFound,
 
 	errDemoBusy: http.StatusTooManyRequests,
 

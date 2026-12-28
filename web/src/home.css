@@ -1,65 +1,423 @@
-.home {
+.plug-page {
+  --wall: #ffc51f;
+  --floor: #f2a900;
+  --ink: #17130a;
+  --paper: #fffdf5;
+  --red: #c8201a;
+  --blue: #1c46e8;
+  color-scheme: light;
+  position: relative;
   display: grid;
-  align-content: center;
-  justify-items: start;
-  gap: 24px;
+  grid-template-rows: auto minmax(0, 1fr);
   min-height: 100dvh;
-  padding: 32px max(20px, calc(50vw - 560px));
-  background: var(--blue);
-  color: #fff;
-}
-.home h1 {
-  max-width: 12ch;
-  font-size: clamp(44px, 9vw, 112px);
-  line-height: 0.98;
-  text-wrap: balance;
-}
-.home > p {
-  max-width: 56ch;
-  font-size: 18px;
-}
-.home > .small {
-  font-size: 15px;
-}
-.home .small a {
-  color: inherit;
-}
-.home > [role='alert']:empty {
-  display: none;
-}
-.home :focus-visible {
-  outline-color: #fff;
-}
-.ways {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: 14px;
-  width: min(100%, 760px);
-}
-.ways > * {
-  display: grid;
-  align-content: start;
-  padding: 20px;
-  border: 1px solid #fff;
-  border-radius: 4px;
-  background: none;
-  color: #fff;
+  padding-inline: max(16px, calc(50vw - 600px));
+  overflow: hidden;
+  background: var(--wall);
+  color: var(--ink);
   font:
-    400 16px/1.5 'Inter Variable',
+    500 17px/1.45 'Archivo Variable',
+    system-ui,
     sans-serif;
-  text-align: left;
-  text-decoration: none;
+  transition: background 0.6s;
+}
+.plug-page.dark {
+  --wall: #0c0b0a;
+  --floor: #050505;
+  --ink: #fff3cf;
+  transition: none;
+}
+.plug-page button {
+  font: inherit;
+  color: inherit;
   cursor: pointer;
 }
-.ways > *:hover,
-.ways > a {
-  background: #fff;
-  color: #0b0d12;
+.plug-page :focus-visible {
+  outline-color: var(--ink);
 }
-.ways strong {
-  display: block;
-  margin-bottom: 4px;
+.plug-page > header {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 24px;
+  padding-top: 8px;
+}
+.plug-page > header nav {
+  display: flex;
+  gap: 4px 22px;
+}
+.plug-page > header a,
+.plug-page > header button {
+  display: inline-grid;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 600;
+  font-size: 16px;
+  text-decoration: none;
+}
+.plug-page > header a:hover,
+.plug-page > header button:hover {
+  text-decoration: underline;
+}
+.plug-page main {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+}
+/* The floor */
+.plug-page::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: clamp(210px, 30vh, 270px);
+  background: var(--floor);
+}
+
+.say {
+  height: clamp(180px, 24vh, 215px);
+  padding-top: clamp(4px, 1.5vh, 18px);
+}
+.say h1 {
+  max-width: 24ch;
+  margin-bottom: 10px;
   font:
-    600 26px/1.2 'Space Grotesk Variable',
+    800 clamp(31px, 4.4vw, 54px) / 1 'Archivo Variable',
     sans-serif;
+  text-wrap: balance;
+}
+.say p {
+  max-width: 58ch;
+  font-size: clamp(16px, 1.6vw, 20px);
+}
+
+.line {
+  --h: clamp(88px, 16vw, 180px);
+  position: relative;
+  align-self: center;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-block: 14px 34px;
+}
+.line::before {
+  content: '';
+  position: absolute;
+  top: calc(var(--h) / 2);
+  left: 12.5%;
+  right: 12.5%;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--ink);
+}
+.line figure {
+  position: relative;
+  margin: 0;
+  text-align: center;
+}
+.line figure svg {
+  display: block;
+  width: 100%;
+  height: var(--h);
+  overflow: visible;
+}
+.line figcaption {
+  min-height: 4.4em;
+  margin-top: 8px;
+  padding-inline: 3px;
+  font-size: clamp(13px, 1.2vw, 15px);
+  line-height: 1.35;
+}
+.line figcaption b {
+  display: block;
+  font-size: clamp(14px, 1.5vw, 18px);
+}
+.line figcaption.on {
+  font-weight: 700;
+}
+.lamp {
+  fill: #2ecc52;
+}
+.off {
+  opacity: 0.45;
+}
+.off .lamp {
+  fill: #333;
+}
+.slip {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--h) / 2);
+  left: 12.5%;
+  display: grid;
+  place-content: center;
+  width: clamp(42px, 5.6vw, 66px);
+  aspect-ratio: 1 / 1.1;
+  border-radius: 3px;
+  background: var(--paper);
+  box-shadow: 0 5px 0 #0003;
+  color: #17130a;
+  font:
+    600 clamp(11px, 1.2vw, 14px) / 1.15 'Spline Sans Mono Variable',
+    monospace;
+  text-align: center;
+  opacity: 0;
+  transform: translate(-50%, -50%) rotate(-5deg);
+}
+.slip.show {
+  opacity: 1;
+}
+.slip.lost {
+  opacity: 0;
+  transform: translate(-50%, 120%) rotate(70deg);
+  transition:
+    transform 0.7s ease-in,
+    opacity 0.5s 0.3s;
+}
+.slip svg {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 20px;
+  fill: var(--blue);
+  opacity: 0;
+}
+.slip.yes svg {
+  opacity: 1;
+}
+.slip path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.6;
+}
+
+.cord {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.cord path {
+  fill: none;
+  stroke: #17130a;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+.dark .cord path {
+  stroke: #3b352a;
+}
+
+.base {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: clamp(12px, 4vw, 60px);
+  align-items: end;
+}
+.act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  min-height: 56px;
+  margin-bottom: 14px;
+  font-weight: 700;
+}
+.plug-page .go {
+  display: inline-grid;
+  place-items: center;
+  min-height: 56px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: #17130a;
+  color: #fff;
+  font:
+    700 clamp(16px, 1.7vw, 18px) 'Archivo Variable',
+    sans-serif;
+  text-decoration: none;
+}
+.plug-page .go:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.track {
+  position: relative;
+  display: grid;
+  grid-template-columns: 15fr 35fr 35fr 15fr;
+  gap: 3px;
+  max-width: 640px;
+  font-size: 14px;
+  line-height: 1.25;
+}
+.track span {
+  position: relative;
+  padding-top: 16px;
+}
+.track span::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 9px;
+  background: var(--ink);
+  opacity: 0.28;
+}
+.track .bad {
+  font-weight: 700;
+}
+.track .bad::before {
+  background: var(--red);
+  opacity: 1;
+}
+.track i {
+  position: absolute;
+  top: -5px;
+  left: 0;
+  width: 5px;
+  height: 19px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.track i.cut {
+  background: var(--paper);
+  box-shadow: 0 0 0 2.5px var(--red);
+}
+.plug-page .small {
+  position: relative;
+  min-height: 34px;
+  margin: 12px 130px 10px 0;
+  font-size: 14px;
+}
+
+.plug-page .socket {
+  position: relative;
+  width: clamp(104px, 14vw, 150px);
+  aspect-ratio: 1 / 1.02;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  touch-action: none;
+}
+.plug-page .socket:disabled {
+  cursor: default;
+}
+.socket svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.socket .pin {
+  transition: transform 0.28s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.socket:hover:enabled .pin {
+  transform: translateY(5px);
+}
+.pulled .socket .pin {
+  transform: translate(16px, 46px) rotate(13deg);
+}
+.socket span {
+  position: absolute;
+  right: calc(100% + 8px);
+  bottom: 38%;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.plug-page dialog {
+  width: min(100% - 32px, 400px);
+  max-height: calc(100dvh - 24px);
+  padding: 26px 24px 28px;
+  border: 0;
+  background: var(--paper);
+  color: #17130a;
+  font:
+    400 15px/1.5 'Spline Sans Mono Variable',
+    monospace;
+  animation: print 0.8s steps(14);
+}
+.plug-page dialog::backdrop {
+  background: #17130a99;
+}
+@keyframes print {
+  from {
+    transform: translateY(-100vh);
+  }
+}
+.plug-page dialog h2 {
+  margin: 0 0 14px;
+  font:
+    800 34px/1.02 'Archivo Variable',
+    sans-serif;
+}
+.plug-page dialog dl {
+  margin: 0 0 14px;
+  padding: 10px 0;
+  border-block: 2px dashed #17130a55;
+}
+.plug-page dialog dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+.plug-page dialog dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+.plug-page dialog p {
+  margin-bottom: 8px;
+  font:
+    500 16px/1.45 'Archivo Variable',
+    sans-serif;
+}
+.plug-page dialog .go {
+  width: 100%;
+  margin-top: 10px;
+}
+.plug-page dialog .alt {
+  background: none;
+  box-shadow: inset 0 0 0 2.5px #17130a;
+  color: #17130a;
+}
+
+@media (max-width: 620px) {
+  .plug-page > header {
+    gap: 0;
+  }
+  .plug-page > header a,
+  .plug-page > header button {
+    font-size: 14px;
+  }
+  .plug-page > header nav {
+    gap: 13px;
+  }
+  .say {
+    height: 218px;
+  }
+  .track {
+    font-size: 13px;
+  }
+  .track span:not(.bad) {
+    color: transparent;
+    height: 80px;
+    overflow: hidden;
+  }
+  .socket span {
+    right: auto;
+    left: 50%;
+    bottom: calc(100% + 4px);
+    transform: translateX(-50%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plug-page,
+  .plug-page * {
+    animation: none !important;
+    transition: none !important;
+  }
 }

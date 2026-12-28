@@ -95,13 +95,37 @@ export type NewLink = { amount: Kobo; description: string; return_url: string }
 export const createLink = (link: NewLink, key: string) =>
   call<{ id: string; url: string }>('/v1/checkouts', { method: 'POST', body: link, key })
 
+// The home page: one payment, and the plug of the server that handles it
+
+export type Stage = 'sending' | 'saved' | 'charged' | 'written' | 'failed'
+
+export type PlugState = {
+  stage: Stage
+  /** The stage when the plug was pulled, or "" */
+  pulled_at: Stage | ''
+  /** The second server is running */
+  spare: boolean
+  /** The server that last set off for the bank, or 0 */
+  taken_by: number
+  asked: number
+  charges: number
+}
+
+export const openPlug = () => call<{ id: string }>('/public/plug', { method: 'POST' })
+export const getPlug = (id: string) => call<PlugState>(`/public/plug/${id}`)
+export const pullPlug = (id: string) => call<PlugState>(`/public/plug/${id}/pull`, { method: 'POST' })
+
 // The "crash it" page
 
 export type CrashState = {
   run: number
   phase: 'idle' | 'starting' | 'running' | 'finished' | 'failed'
-  /** One letter per order: . not saved yet, p pending, u unknown, s succeeded, d declined */
+  /** One letter per order: . not saved yet, p pending, c charged but not in our books, u unknown, s succeeded, d declined */
   orders: string
+  /** One digit per order: the server that last asked the bank about it, or 0 */
+  asked_by: string
+  /** Orders that the bank has charged more than once */
+  twice: number
   bank_moved: Kobo
   books_say: Kobo
   servers: boolean[]

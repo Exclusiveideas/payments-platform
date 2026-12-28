@@ -108,6 +108,7 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 	}
 	var crash *crashlab.Show
+	var plugs *crashlab.Plugs
 	if env("CRASH_PAGE", "no") == "yes" {
 		self, err := os.Executable() // the page crashes other copies of this same program
 		if err != nil {
@@ -115,10 +116,12 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 		crash = crashlab.NewShow(self, log)
 		defer crash.Close()
+		plugs = crashlab.NewPlugs(self, log)
+		defer plugs.Close()
 	}
 	srv := &http.Server{
 		Addr: env("ADDR", "127.0.0.1:8080"),
-		Handler: (&api.Server{Pool: pool, Log: log, Pages: web.Handler(), AllowLocalURLs: allowLocal, Crash: crash, DemoShop: demoShop,
+		Handler: (&api.Server{Pool: pool, Log: log, Pages: web.Handler(), AllowLocalURLs: allowLocal, Crash: crash, Plugs: plugs, DemoShop: demoShop,
 			PublicURL: strings.TrimRight(env("PUBLIC_URL", "http://localhost:8080"), "/")}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
