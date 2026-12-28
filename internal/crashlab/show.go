@@ -46,8 +46,13 @@ type State struct {
 	Run   int   `json:"run"`
 	Phase Phase `json:"phase"`
 	// Orders has one letter per order: "." not saved yet, "p" pending,
-	// "u" unknown, "s" succeeded, "d" declined.
-	Orders          string        `json:"orders"`
+	// "c" charged by the bank but not in our books yet, "u" unknown,
+	// "s" succeeded, "d" declined.
+	Orders string `json:"orders"`
+	// AskedBy has one digit per order: the server that last asked the bank
+	// about it, counted from 1, or "0" if none has.
+	AskedBy         string        `json:"asked_by"`
+	Twice           int           `json:"twice"`      // orders that the bank has charged more than once
 	BankMoved       int64         `json:"bank_moved"` // kobo, from the bank's records
 	BooksSay        int64         `json:"books_say"`  // kobo, from our books
 	Servers         [Servers]bool `json:"servers"`    // true when up
@@ -75,8 +80,8 @@ func NewShow(app string, log *slog.Logger) *Show {
 		log: log, ctx: ctx, cancel: cancel, state: State{Phase: Idle, Checks: []Check{}},
 		// Slow enough to watch, with about a dozen payments at the bank at any time.
 		opts: Options{
-			App: app, Orders: 300, Shoppers: 20, Pause: 2 * time.Second, BankDelay: 1200 * time.Millisecond,
-			BankTimeout: 1500 * time.Millisecond, BorrowFor: 3 * time.Second, RestartAfter: 2500 * time.Millisecond,
+			App: app, Orders: 300, Shoppers: 20, Pause: 5 * time.Second, BankDelay: 2400 * time.Millisecond,
+			BankTimeout: 2800 * time.Millisecond, BorrowFor: 3500 * time.Millisecond, RestartAfter: 4 * time.Second,
 		},
 	}
 }
@@ -165,17 +170,34 @@ func (s *Show) play(ctx context.Context) (Report, error) {
 func (s *Show) look(ctx context.Context, lab *Lab) {
 	orders, books, err := lab.readBooks(ctx)
 	var moved int64
+	charged := map[int64]int{} // amount -> how many times money moved
 	for _, c := range lab.bank.Report().Charges {
 		if c.Result == bank.Approved {
 			moved += c.Amount
+			charged[c.Amount]++
 		}
 	}
+	askedBy := lab.road.askedBy()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err == nil {
-		s.state.Orders, s.state.BooksSay = orders, books
+		s.state.BooksSay = books
+	} else {
+		orders = s.state.Orders
 	}
-	s.state.BankMoved = moved
+	letters, digits := []byte(orders), make([]byte, len(orders))
+	s.state.Twice = 0
+	for i := range letters {
+		amount := amountOf(i + 1)
+		digits[i] = byte('0' + askedBy[amount])
+		if (letters[i] == 'p' || letters[i] == 'u') && charged[amount] > 0 {
+			letters[i] = 'c'
+		}
+		if charged[amount] > 1 {
+			s.state.Twice++
+		}
+	}
+	s.state.Orders, s.state.AskedBy, s.state.BankMoved = string(letters), string(digits), moved
 	for i, server := range lab.servers {
 		s.state.Servers[i] = server.up()
 	}

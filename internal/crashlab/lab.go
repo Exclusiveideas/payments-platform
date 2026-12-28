@@ -46,6 +46,7 @@ type Lab struct {
 	pg      *postgres
 	pool    *pgxpool.Pool
 	bank    *fakebank.Server
+	road    *road
 	bankURL string
 	shop    *shopServer
 	apiKey  string
@@ -77,13 +78,14 @@ func (l *Lab) start(ctx context.Context) (err error) {
 	if l.pg, err = startPostgres(l.dir); err != nil {
 		return err
 	}
-	if l.pool, err = db.Open(ctx, l.pg.url()); err != nil {
+	if l.pool, err = db.Open(ctx, l.pg.url("postgres")); err != nil {
 		return err
 	}
 	if l.bank, err = fakebank.New(fakebank.Options{MaxDelay: l.opts.BankDelay, LoseReply: 0.05}); err != nil {
 		return err
 	}
-	if l.bankURL, err = l.serve(l.bank.Handler()); err != nil {
+	l.road = newRoad(l.bank.Handler())
+	if l.bankURL, err = l.serve(l.road); err != nil {
 		return err
 	}
 	shopURL, err := l.serve(l.shop)
@@ -105,7 +107,7 @@ func (l *Lab) start(ctx context.Context) (err error) {
 		}
 		s := &server{addr: addr}
 		l.servers[i] = s
-		l.running.Go(func() { l.keepRunning(ctx, s) })
+		l.running.Go(func() { l.keepRunning(ctx, s, i+1) })
 	}
 	return nil
 }
@@ -127,12 +129,13 @@ func (l *Lab) Stop() {
 }
 
 // keepRunning starts a server again whenever it dies, as a hosting company would.
-func (l *Lab) keepRunning(ctx context.Context, s *server) {
+func (l *Lab) keepRunning(ctx context.Context, s *server, number int) {
 	for ctx.Err() == nil {
 		c := exec.CommandContext(ctx, l.opts.App) // killed when ctx is cancelled
 		// Only these settings: the lab must never see the real ones.
 		c.Env = []string{
-			"ADDR=" + s.addr, "DATABASE_URL=" + l.pg.url() + "?pool_max_conns=12", "BANK_URL=" + l.bankURL,
+			"ADDR=" + s.addr, "DATABASE_URL=" + l.pg.url("postgres") + "?pool_max_conns=12",
+			"BANK_URL=" + roadFor(l.bankURL, number),
 			"BANK_TIMEOUT=" + l.opts.BankTimeout.String(), "SHOP_TIMEOUT=500ms",
 			"JOB_BORROW=" + l.opts.BorrowFor.String(), "ALLOW_LOCAL_URLS=yes",
 		}

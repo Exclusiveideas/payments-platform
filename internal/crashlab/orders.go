@@ -52,19 +52,28 @@ func (l *Lab) SendOrders(ctx context.Context) (resends int64, err error) {
 	return again.Load(), ctx.Err()
 }
 
+const (
+	goodCard     = "4242424242424242"
+	declinedCard = "4000000000000002"
+)
+
 func (l *Lab) sendOrder(ctx context.Context, client *http.Client, order int) error {
-	card := "4242424242424242"
+	card := goodCard
 	if isDeclined(order) {
-		card = "4000000000000002"
+		card = declinedCard
 	}
-	body := fmt.Sprintf(`{"amount": %d, "card_number": "%s"}`, amountOf(order), card)
-	url := "http://" + l.servers[rand.IntN(Servers)].addr + "/v1/payments"
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(body))
+	return postOrder(ctx, client, l.servers[rand.IntN(Servers)].addr, l.apiKey, strconv.Itoa(order), amountOf(order), card)
+}
+
+// postOrder sends one order to one server. No error means that it's saved.
+func postOrder(ctx context.Context, client *http.Client, addr, apiKey, key string, amount int64, card string) error {
+	body := fmt.Sprintf(`{"amount": %d, "card_number": "%s"}`, amount, card)
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/v1/payments", strings.NewReader(body))
 	if err != nil {
 		return err
 	}
-	r.Header.Set("Authorization", "Bearer "+l.apiKey)
-	r.Header.Set("Idempotency-Key", strconv.Itoa(order))
+	r.Header.Set("Authorization", "Bearer "+apiKey)
+	r.Header.Set("Idempotency-Key", key)
 	resp, err := client.Do(r)
 	if err != nil {
 		return err

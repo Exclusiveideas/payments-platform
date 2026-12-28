@@ -44,7 +44,9 @@ func startPostgres(dir string) (*postgres, error) {
 	return pg, pg.ctl("start")
 }
 
-func (pg *postgres) url() string { return "postgres://postgres@127.0.0.1:" + pg.port + "/postgres" }
+func (pg *postgres) url(database string) string {
+	return "postgres://postgres@127.0.0.1:" + pg.port + "/" + database
+}
 
 // claim makes sure only one crash happens at a time. If it returns true, crash
 // must follow.
@@ -79,8 +81,9 @@ func (pg *postgres) stop() {
 }
 
 func (pg *postgres) ctl(args ...string) error {
+	// The small WAL keeps a database that runs for weeks from filling the disk.
 	return pg.run("pg_ctl", append([]string{"-D", pg.data, "-w", "-l", pg.data + ".log",
-		"-o", "-p " + pg.port + " -c listen_addresses=127.0.0.1 -c unix_socket_directories=''"}, args...)...)
+		"-o", "-p " + pg.port + " -c listen_addresses=127.0.0.1 -c unix_socket_directories='' -c max_wal_size=64MB -c min_wal_size=32MB"}, args...)...)
 }
 
 func (pg *postgres) run(name string, args ...string) error {
