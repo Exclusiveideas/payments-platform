@@ -1,0 +1,172 @@
+.open-page {
+  --edge: max(16px, calc(50vw - 600px));
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 100dvh;
+  padding-inline: var(--edge);
+  overflow: hidden;
+  background: var(--wall);
+}
+/* The floor */
+.open-page::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 24vh;
+  background: var(--floor);
+}
+.open-page > * {
+  position: relative;
+}
+.open-page main {
+  display: grid;
+  grid-template: 'words front' auto 'act front' 1fr / minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 24px clamp(32px, 6vw, 96px);
+  align-content: center;
+  padding-block: 24px 9vh;
+}
+.words {
+  grid-area: words;
+  align-self: end;
+}
+.words h1 {
+  margin-bottom: 14px;
+  font-size: clamp(36px, 4.6vw, 60px);
+  line-height: 1;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.words h1:focus {
+  outline: 0;
+}
+.words p {
+  max-width: 46ch;
+  font-size: clamp(16px, 1.5vw, 19px);
+}
+.act {
+  grid-area: act;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  max-width: 460px;
+}
+.act .small {
+  font-size: 15px;
+}
+
+.front {
+  grid-area: front;
+  align-self: end;
+  display: block;
+  width: 100%;
+  max-height: 72vh;
+}
+.front text {
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-family: 'Archivo Variable', sans-serif;
+}
+.sign {
+  fill: #fffdf5;
+  font-weight: 800;
+}
+.sign.empty {
+  fill: #8d8471;
+}
+.open .sign {
+  fill: var(--wall);
+}
+.notice text {
+  fill: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.notice .big {
+  font-size: 20px;
+  font-weight: 800;
+}
+.light {
+  opacity: 0;
+  transition: opacity 0.5s 0.5s;
+}
+.open .light {
+  opacity: 0.8;
+}
+/* A little of it stays in view at the top, rolled up behind the awning. */
+.shutter {
+  transition: transform 1.1s cubic-bezier(0.5, 0, 0.2, 1);
+}
+.open .shutter {
+  transform: translateY(-190px);
+}
+
+.open-page .copy code {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--bg);
+  font:
+    600 16px/1.4 'Spline Sans Mono Variable',
+    monospace;
+  overflow-wrap: anywhere;
+}
+.open-page .copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.open-page .copy button {
+  min-height: 52px;
+  padding: 0 18px;
+  border: 2.5px solid var(--ink);
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.open-page .copy button:hover {
+  background: var(--bg);
+}
+.open-page .copy span {
+  grid-column: 1 / -1;
+}
+.open-page .plain {
+  justify-self: start;
+}
+
+@media (max-width: 760px) {
+  .open-page main {
+    grid-template: 'words' auto 'front' auto 'act' 1fr / minmax(0, 1fr);
+    gap: 16px;
+    padding-block: 12px 28px;
+  }
+  .open-page::before {
+    height: 44vh;
+  }
+  .front {
+    max-height: 38vh;
+  }
+  .act {
+    max-width: none;
+  }
+}
+@media (max-width: 420px) {
+  .open-page .copy code {
+    padding-inline: 12px;
+    font-size: 14.5px;
+  }
+  .open-page .copy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .open-page .copy button {
+    justify-self: stretch;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shutter,
+  .light {
+    transition: none;
+  }
+}

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,23 +20,30 @@ var ErrBadKey = errors.New("unknown API key")
 // Create adds a shop and opens its account in the books. The API key is
 // returned once and can't be read back, because we only store its hash.
 func Create(ctx context.Context, pool *pgxpool.Pool, name string) (id int64, apiKey string, err error) {
-	apiKey = "sk_test_" + rand.Text()
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx,
-			`insert into merchants (name, api_key_hash) values ($1, $2) returning id`,
-			name, hash(apiKey)).Scan(&id); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx,
-			`insert into accounts (merchant_id, kind) values ($1, $2)`, id, ledger.ShopWaiting)
+		id, apiKey, err = CreateIn(ctx, tx, name, nil)
 		return err
 	})
 	return id, apiKey, err
 }
 
+// CreateIn is Create, as part of the caller's transaction. A shop with an
+// expiresAt stops working then. Without one, it stays forever.
+func CreateIn(ctx context.Context, tx pgx.Tx, name string, expiresAt *time.Time) (id int64, apiKey string, err error) {
+	apiKey = "sk_test_" + rand.Text()
+	if err := tx.QueryRow(ctx,
+		`insert into merchants (name, api_key_hash, expires_at) values ($1, $2, $3) returning id`,
+		name, hash(apiKey), expiresAt).Scan(&id); err != nil {
+		return 0, "", err
+	}
+	_, err = tx.Exec(ctx, `insert into accounts (merchant_id, kind) values ($1, $2)`, id, ledger.ShopWaiting)
+	return id, apiKey, err
+}
+
 // ByAPIKey finds the shop that owns an API key.
 func ByAPIKey(ctx context.Context, pool *pgxpool.Pool, apiKey string) (id int64, err error) {
-	err = pool.QueryRow(ctx, `select id from merchants where api_key_hash = $1`, hash(apiKey)).Scan(&id)
+	err = pool.QueryRow(ctx,
+		`select id from merchants where api_key_hash = $1 and (expires_at is null or expires_at > now())`, hash(apiKey)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrBadKey
 	}

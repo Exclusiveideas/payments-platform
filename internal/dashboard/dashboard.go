@@ -26,6 +26,9 @@ type Summary struct {
 	Succeeded int         `json:"succeeded"`
 	Declined  int         `json:"declined"`
 	Open      int         `json:"open"` // no final answer from the bank yet, however old
+	// OpenedAt and ExpiresAt are only there for a test shop. It gets deleted then.
+	OpenedAt  *time.Time `json:"opened_at,omitempty"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
 // GetSummary adds up a shop's payments.
@@ -35,13 +38,14 @@ func GetSummary(ctx context.Context, pool *pgxpool.Pool, merchantID int64) (s Su
 			coalesce(sum(p.amount) filter (where p.status = 'succeeded'), 0)::bigint,
 			count(p.id) filter (where p.status = 'succeeded'),
 			count(p.id) filter (where p.status = 'declined'),
-			(select count(*) from payments o where o.merchant_id = m.id and o.status in ('pending', 'unknown'))
+			(select count(*) from payments o where o.merchant_id = m.id and o.status in ('pending', 'unknown')),
+			case when m.expires_at is not null then m.created_at end, m.expires_at
 		from merchants m
 		join accounts a on a.merchant_id = m.id and a.kind = $2
 		left join payments p on p.merchant_id = m.id and p.created_at > now() - interval '24 hours'
 		where m.id = $1
 		group by m.id, a.balance`, merchantID, ledger.ShopWaiting).
-		Scan(&s.Shop, &s.Waiting, &s.Taken, &s.Succeeded, &s.Declined, &s.Open)
+		Scan(&s.Shop, &s.Waiting, &s.Taken, &s.Succeeded, &s.Declined, &s.Open, &s.OpenedAt, &s.ExpiresAt)
 	return s, err
 }
 

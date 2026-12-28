@@ -4,8 +4,8 @@ import './checkout.css'
 import { money, sentence } from './text'
 
 const testCards = [
-  { number: '4242 4242 4242 4242', does: 'pays' },
-  { number: '4000 0000 0000 0002', does: 'is declined' },
+  { number: '4242 4242 4242 4242', does: 'pays', name: 'This one pays' },
+  { number: '4000 0000 0000 0002', does: 'is declined', name: 'This one is declined' },
 ]
 
 export default function CheckoutPage({ id }: { id: string }) {
@@ -47,7 +47,11 @@ export default function CheckoutPage({ id }: { id: string }) {
   }, [id, mustCheck, checks])
 
   if (missing)
-    return <Message title="We can't find this checkout">Check the link, or ask the shop to send you a new one.</Message>
+    return (
+      <Message title="We can't find this checkout">
+        Check the link, or ask the shop to send you a new one. Test shops and their links are deleted after a few days.
+      </Message>
+    )
   if (!checkout)
     return (
       <Message title={offline ? "Can't connect" : 'Loading'}>
@@ -56,7 +60,12 @@ export default function CheckoutPage({ id }: { id: string }) {
     )
 
   return (
-    <div className="page">
+    <div className={checkout.test_shop ? 'page made-up' : 'page'}>
+      {checkout.test_shop && (
+        <p className="warning">
+          <b>This shop isn’t real.</b> A visitor made it up to try out a payment system. Nothing is for sale.
+        </p>
+      )}
       <aside>
         <div className={checkout.state === 'paid' ? 'bill paid' : 'bill'}>
           <p className="shop">{checkout.shop}</p>
@@ -77,7 +86,7 @@ export default function CheckoutPage({ id }: { id: string }) {
             <Panel id={id} checkout={checkout} onChange={setCheckout} onLost={() => setOffline(true)} />
           )}
         </div>
-        <p className="test">Test mode. No real money moves, and real cards are refused.</p>
+        <p className="test">Test mode. No real money moves{checkout.test_shop ? '.' : ', and real cards are refused.'}</p>
       </main>
     </div>
   )
@@ -108,27 +117,36 @@ function Panel({ id, checkout, onChange, onLost }: PanelProps) {
     case 'paid':
       return (
         <Status title="Payment complete">
-          You paid {checkout.shop} {money(checkout.amount)}.
-          <a className="button" href={checkout.return_url}>
-            {/* Only the demo shop lives on our own site. */}
-            {checkout.return_url.startsWith(location.origin + '/')
-              ? 'See it arrive at the shop'
-              : `Back to ${checkout.shop}`}
-          </a>
+          You paid {checkout.shop} {money(checkout.amount)}
+          {checkout.test_shop ? ' in test money. They can see it on their dashboard now.' : '.'}
+          <WayBack checkout={checkout} />
         </Status>
       )
     case 'expired':
       return (
         <Status title="This checkout has expired">
-          You haven't been charged. Go back to the shop to start again.
-          <a className="button" href={checkout.return_url}>
-            Back to {checkout.shop}
-          </a>
+          You haven't been charged.{!checkout.test_shop && ' Go back to the shop to start again.'}
+          <WayBack checkout={checkout} />
         </Status>
       )
     default:
       return <CardForm id={id} checkout={checkout} onChange={onChange} onLost={onLost} />
   }
+}
+
+/** The button that leaves this page. */
+function WayBack({ checkout }: { checkout: Checkout }) {
+  const { return_url: url, shop, state, test_shop: made_up } = checkout
+  // Only our own shops can send people to our own site.
+  const ours = url.startsWith(location.origin + '/')
+  return (
+    <a className="button" href={url}>
+      {ours && made_up && 'Open a shop of your own'}
+      {ours && !made_up && (state === 'paid' ? 'See it arrive at the shop' : `Back to ${shop}`)}
+      {/* Strangers choose this address, so say where it really goes. */}
+      {!ours && (made_up ? `Go to ${new URL(url).host}` : `Back to ${shop}`)}
+    </a>
+  )
 }
 
 function CardForm({ id, checkout, onChange, onLost }: PanelProps) {
@@ -138,12 +156,11 @@ function CardForm({ id, checkout, onChange, onLost }: PanelProps) {
   )
   const [sending, setSending] = useState(false)
 
-  async function pay(event: FormEvent) {
-    event.preventDefault()
+  async function pay(number: string) {
     setProblem('')
     setSending(true)
     try {
-      onChange(await payCheckout(id, card))
+      onChange(await payCheckout(id, number))
     } catch (error) {
       setSending(false)
       // No answer doesn't mean no payment. Look before letting anyone try again.
@@ -152,8 +169,30 @@ function CardForm({ id, checkout, onChange, onLost }: PanelProps) {
     }
   }
 
+  // A made-up shop gets no box to type in, so nobody can be talked into giving
+  // it their real card.
+  if (checkout.test_shop)
+    return (
+      <div className="status">
+        <h1>Pick a test card</h1>
+        <div role="alert">{problem && <p className="problem">{problem}</p>}</div>
+        {testCards.map(({ number, name }) => (
+          <button className="bank-card" key={number} disabled={sending} onClick={() => pay(number)}>
+            <b>{name}</b>
+            <span>{number}</span>
+          </button>
+        ))}
+        <p>Tap one to pay {money(checkout.amount)}. You never need your own card here.</p>
+      </div>
+    )
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    pay(card)
+  }
+
   return (
-    <form onSubmit={pay}>
+    <form onSubmit={submit}>
       <h1>Pay with card</h1>
       {/* Keep the box in place so screen readers announce what appears in it. */}
       <div role="alert">{problem && <p className="problem">{problem}</p>}</div>

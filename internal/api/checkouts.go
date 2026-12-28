@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"payments-platform/internal/checkout"
 	"payments-platform/internal/ledger"
@@ -18,7 +19,10 @@ func (s *Server) createCheckout(w http.ResponseWriter, r *http.Request, merchant
 		return
 	}
 	// The payment page links to this address, so it must be a plain web address.
-	if err := notify.CheckURL(body.ReturnURL, s.AllowLocalURLs); err != nil {
+	// We never call it ourselves, so it may be a website on the shopper's own
+	// computer. That's where most people try this out first.
+	local := s.AllowLocalURLs || strings.HasPrefix(body.ReturnURL, "http://localhost:")
+	if err := notify.CheckURL(body.ReturnURL, local); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -33,7 +37,9 @@ func (s *Server) createCheckout(w http.ResponseWriter, r *http.Request, merchant
 		s.fail(w, r, err)
 		return
 	}
-	s.send(w, okOrCreated(created), map[string]string{"id": c.ID, "url": s.PublicURL + "/pay/" + c.ID})
+	s.send(w, okOrCreated(created), map[string]any{
+		"id": c.ID, "url": s.PublicURL + "/pay/" + c.ID, "expires_at": c.ExpiresAt,
+	})
 }
 
 // checkoutJSON is what a shopper may see.
@@ -43,6 +49,7 @@ type checkoutJSON struct {
 	Description string         `json:"description"`
 	ReturnURL   string         `json:"return_url"`
 	State       checkout.State `json:"state"`
+	TestShop    bool           `json:"test_shop"`
 }
 
 func (s *Server) getCheckout(w http.ResponseWriter, r *http.Request) {
@@ -66,5 +73,5 @@ func (s *Server) sendCheckout(w http.ResponseWriter, r *http.Request, c checkout
 		s.fail(w, r, err)
 		return
 	}
-	s.send(w, http.StatusOK, checkoutJSON{c.Shop, c.Amount, c.Description, c.ReturnURL, c.State})
+	s.send(w, http.StatusOK, checkoutJSON{c.Shop, c.Amount, c.Description, c.ReturnURL, c.State, c.TestShop})
 }

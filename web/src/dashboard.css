@@ -22,7 +22,7 @@
 .signin > div {
   background: var(--wall);
 }
-.signin a {
+.signin a:not(.button) {
   color: inherit;
   font-weight: 600;
 }
@@ -56,16 +56,23 @@
   gap: 0 22px;
   margin-left: auto;
 }
-.bar a {
+.bar a,
+.bar button {
   display: inline-grid;
   align-items: center;
   min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: inherit;
+  font: inherit;
   font-weight: 600;
   font-size: 16px;
   text-decoration: none;
+  cursor: pointer;
 }
-.bar a:hover {
+.bar a:hover,
+.bar button:hover {
   text-decoration: underline;
 }
 .look {
@@ -88,19 +95,6 @@
   border: 2px solid var(--ink);
   border-radius: 99px;
   font-size: 13px;
-}
-.plain {
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-weight: 600;
-  font-size: 16px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
 }
 .totals {
   display: flex;
@@ -134,6 +128,50 @@
   padding-block: 10px;
   background: var(--red-bg);
   color: var(--red);
+}
+
+/* How long a test shop has left. Like the timeline on the home page, it lies on
+   the floor. On the last day it turns red. */
+.ends {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 14px max(20px, calc(50vw - 560px)) 12px;
+  background: var(--floor);
+}
+.ends .days {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 4px;
+  height: 10px;
+}
+.ends i {
+  flex: 1;
+  background: #b07c00;
+}
+.ends i b {
+  display: block;
+  height: 100%;
+  margin-left: auto; /* time runs out from the left */
+  background: var(--ink);
+}
+.ends p b {
+  font-weight: 800;
+  font-size: 19px;
+}
+.ends.soon {
+  background: var(--stop);
+  color: #fff;
+}
+.ends.soon i {
+  background: #8d120d;
+}
+.ends.soon i b {
+  background: #fff;
+}
+.ends :focus-visible {
+  outline-color: currentcolor;
 }
 
 .dash h2,
@@ -211,6 +249,16 @@ tbody tr {
 tbody tr:hover {
   background: var(--zone);
 }
+/* A payment that arrived while someone was looking */
+.fresh {
+  animation: arrive 2.5s ease-out;
+}
+@keyframes arrive {
+  from,
+  40% {
+    background: var(--wall);
+  }
+}
 .number {
   text-align: right;
   white-space: nowrap;
@@ -277,6 +325,65 @@ dialog::backdrop {
   color: var(--blue);
   font-weight: 600;
 }
+.sheet-part {
+  display: grid;
+  gap: 8px;
+}
+.first {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  max-width: 54ch;
+  padding: 36px 0;
+}
+.first .button {
+  width: auto;
+}
+.qr {
+  width: 190px;
+  padding: 12px;
+  background: #fff;
+}
+.danger {
+  background: var(--stop);
+}
+.danger:hover {
+  background: var(--red);
+}
+.gone {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+}
+.dash .copy pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: 10px;
+  background: var(--zone);
+  font:
+    500 14px/1.5 'Spline Sans Mono Variable',
+    monospace;
+}
+.copy {
+  display: grid;
+  gap: 4px;
+}
+.copy button {
+  justify-self: start;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 18px;
+  border: 2px solid var(--ink);
+  border-radius: 99px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  font-size: 16px;
+  cursor: pointer;
+}
 .title {
   display: flex;
   align-items: center;
@@ -328,6 +435,22 @@ dialog::backdrop {
 @media (max-width: 700px) {
   .wide {
     display: none;
+  }
+  .ends {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .ends .plain {
+    justify-self: start;
+  }
+  .ends .days {
+    margin-bottom: 6px;
+  }
+  .totals dl {
+    gap: 16px 22px;
+  }
+  .totals dd {
+    font-size: 21px;
   }
   .tools .button {
     width: 100%;

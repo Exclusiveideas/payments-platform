@@ -177,6 +177,13 @@ export default function HowPage() {
               <dd>Nobody is told to pay again by mistake. The cost: a few customers wait longer for an answer.</dd>
             </div>
             <div>
+              <dt>A deleted shop loses its name, not its place in the books.</dt>
+              <dd>
+                Test shops disappear after a few days, with their keys and links. The amounts stay, because books that
+                can be erased prove nothing. The cost: a few nameless rows that we keep forever.
+              </dd>
+            </div>
+            <div>
               <dt>Busy accounts get a new row, not an update.</dt>
               <dd>
                 Payments don’t queue behind each other for the same account. The cost: its balance is about a second

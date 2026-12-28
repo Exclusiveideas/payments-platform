@@ -26,6 +26,8 @@ services:
       PUBLIC_URL: https://${DOMAIN:?}
       CRASH_PAGE: "yes"
       DEMO_API_KEY: ${DEMO_API_KEY:-}
+      TEST_SHOP_DAYS: ${TEST_SHOP_DAYS:-3} # 0 stops visitors from opening shops
+      BEHIND_PROXY: "yes" # caddy tells us who is calling
     # Visitors can keep the crash page busy, so leave room for everything else.
     mem_limit: 1g
     cpus: 1.5

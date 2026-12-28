@@ -67,6 +67,28 @@ arrive twice, so skip any `webhook-id` you have already seen.
 Amounts are in kobo: 1000000 is ₦10,000. Send the first command again and you get
 the same payment back. The card `4000 0000 0000 0002` is always declined.
 
+### Test shops
+
+Start the app with `TEST_SHOP_DAYS=3` and anyone can open a shop of their own at
+`localhost:8080/open`, without an email or a password. It gets the same dashboard,
+API key and payment links as any other shop, and is deleted after 3 days. Shops
+made with `create-shop` stay forever.
+
+Strangers use these, so they have limits:
+
+- 200 test shops at a time, and 5 a day from one network
+- 200 payments and 200 links for each shop
+- no names of well known companies, as far as we can recognise them
+- a payment page that says the shop is made up, and has no box for a card number
+- three tries for each notification, not ten
+
+Deleting a shop removes its name, key, links and notifications. Its successful
+payments stay in the books as amounts without a name, because the books can only
+be added to. A payment that the bank hasn't answered yet delays the deletion.
+
+If someone misuses a shop, close it with any of its payment links:
+`./bin/app close-shop https://pay.example.com/pay/co_...`
+
 ## Test it
 
 ```sh
@@ -109,6 +131,10 @@ again. Visitors can now buy from that shop and look around its dashboard. They c
 see its payments but not change anything. To make payment links, sign in there with
 the key.
 
+Visitors can also open test shops there. Set `TEST_SHOP_DAYS=` in `deploy/.env` to
+change how long they last, or to 0 to stop new ones. To close one early, run
+`docker compose exec app app close-shop PAYMENT_LINK`.
+
 To update, merge your change into `main`. CI runs the tests, then a deploy job
 streams the new code to the server over SSH and rebuilds the containers. The
 server keeps its own `deploy/.env` across deploys and never holds Git
@@ -132,5 +158,6 @@ credentials.
 | `internal/notify` | Tells shops what happened, and keeps trying |
 | `internal/bank` | How we talk to a bank |
 | `internal/api` | The web API |
+| `internal/testshops` | Shops that visitors open, their limits, and deleting them |
 | `internal/merchants` | Shops and API keys |
 | `internal/db/migrations` | The tables, and the rules the database enforces |
