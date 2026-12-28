@@ -51,6 +51,9 @@ type Checkout struct {
 	ReturnURL   string
 	ExpiresAt   time.Time
 	State       State
+	// Refunded has gone back to the customer. Refunding is on its way back: the
+	// bank hasn't confirmed it yet.
+	Refunded, Refunding ledger.Kobo
 	// TestShop is true when a visitor made up this shop.
 	TestShop bool
 }
@@ -121,10 +124,16 @@ func get(ctx context.Context, q querier, where string, args ...any) (c Checkout,
 	err = q.QueryRow(ctx, `
 		select c.id, c.merchant_id, m.name, c.amount, c.description, c.return_url, c.expires_at, m.expires_at is not null,
 			(select p.status from payments p where p.checkout_id = c.id
-			 order by p.status = 'declined' limit 1)
+			 order by p.status = 'declined' limit 1),
+			back.refunded, back.refunding
 		from checkouts c join merchants m on m.id = c.merchant_id
+		cross join lateral (
+			select coalesce(sum(r.amount) filter (where r.status = 'succeeded'), 0)::bigint as refunded,
+				coalesce(sum(r.amount) filter (where r.status <> 'succeeded'), 0)::bigint as refunding
+			from refunds r join payments p on p.id = r.payment_id where p.checkout_id = c.id) back
 		where `+where, args...).
-		Scan(&c.ID, &c.MerchantID, &c.Shop, &c.Amount, &c.Description, &c.ReturnURL, &c.ExpiresAt, &c.TestShop, &status)
+		Scan(&c.ID, &c.MerchantID, &c.Shop, &c.Amount, &c.Description, &c.ReturnURL, &c.ExpiresAt, &c.TestShop, &status,
+			&c.Refunded, &c.Refunding)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}

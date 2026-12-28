@@ -2,8 +2,9 @@
 //
 // It starts its own PostgreSQL, a fake bank and three app servers. While orders
 // come in, it keeps killing the servers and the database without warning. At the
-// end, every order must be charged exactly once, and our books must match the
-// bank's records to the kobo. The shop must hear about them all.
+// end, every order must be charged exactly once, no order may be refunded twice,
+// and our books must match the bank's records to the kobo. The shop must hear
+// about them all.
 package main
 
 import (

@@ -21,12 +21,13 @@ const (
 	MaxOpen     = 200 // test shops open at the same time
 	MaxPayments = 200 // payments one test shop can take
 	MaxLinks    = 200 // payment links one test shop can make
+	MaxRefunds  = 200 // refunds one test shop can give
 )
 
 // Problems the caller can fix.
 var (
 	ErrAllTaken    = errors.New("every test shop is taken right now, please come back tomorrow")
-	ErrFull        = errors.New("this test shop has reached its limit of 200 payments and 200 links")
+	ErrFull        = errors.New("this test shop has reached its limit of 200 payments, 200 links and 200 refunds")
 	ErrNotTestShop = errors.New("only test shops can be deleted here")
 )
 
@@ -70,15 +71,16 @@ type querier interface {
 }
 
 // CheckRoom returns ErrFull if a test shop has gone over its limits. Call it
-// after adding a payment or a link, in the same transaction, so that the error
+// after adding a payment, a link or a refund, in the same transaction, so that the error
 // undoes it. Other shops have no limits.
 func CheckRoom(ctx context.Context, q querier, shopID int64) error {
 	var full bool
 	err := q.QueryRow(ctx, `
 		select case when expires_at is null then false else
 			(select count(*) from payments where merchant_id = $1) > $2 or
-			(select count(*) from checkouts where merchant_id = $1) > $3
-		end from merchants where id = $1`, shopID, MaxPayments, MaxLinks).Scan(&full)
+			(select count(*) from checkouts where merchant_id = $1) > $3 or
+			(select count(*) from refunds r join payments p on p.id = r.payment_id where p.merchant_id = $1) > $4
+		end from merchants where id = $1`, shopID, MaxPayments, MaxLinks, MaxRefunds).Scan(&full)
 	if err == nil && full {
 		return ErrFull
 	}
@@ -114,11 +116,12 @@ func Clean(ctx context.Context, pool *pgxpool.Pool) (deleted int, err error) {
 }
 
 // cleanOne deletes everything about one shop except the money. The books can
-// only be added to, so its successful payments stay, as amounts without a name.
+// only be added to, so its successful payments and their refunds stay, as amounts
+// without a name.
 // That way our books still match the bank's records to the last kobo.
 //
-// Two kinds of shop have to wait for a later round: one with a payment that the
-// bank hasn't answered yet, because the money may have moved, and one that
+// Two kinds of shop have to wait for a later round: one with a payment or a refund
+// that the bank hasn't answered yet, because the money may have moved, and one that
 // closed under a minute ago, because its last requests may still be running.
 func cleanOne(ctx context.Context, pool *pgxpool.Pool) (found bool, err error) {
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
@@ -127,6 +130,9 @@ func cleanOne(ctx context.Context, pool *pgxpool.Pool) (found bool, err error) {
 			select id from merchants m
 			where expires_at < now() - interval '1 minute' and deleted_at is null and not exists (
 				select from payments where merchant_id = m.id and status in ('pending', 'unknown'))
+			and not exists (
+				select from refunds r join payments p on p.id = r.payment_id
+				where p.merchant_id = m.id and r.status <> 'succeeded')
 			order by expires_at for update skip locked limit 1`).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -140,6 +146,8 @@ func cleanOne(ctx context.Context, pool *pgxpool.Pool) (found bool, err error) {
 			`delete from notifications where payment_id in (select id from payments where merchant_id = $1)`,
 			`delete from payments where merchant_id = $1 and status = 'declined'`, // no money moved
 			`update payments set checkout_id = null, idempotency_key = id where merchant_id = $1`,
+			`update refunds set idempotency_key = id
+				where payment_id in (select id from payments where merchant_id = $1)`,
 			`delete from checkouts where merchant_id = $1`,
 			`delete from sessions where merchant_id = $1`,
 			`update merchants set name = 'Deleted test shop', api_key_hash = null,

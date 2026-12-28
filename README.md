@@ -22,7 +22,7 @@ You need Go 1.27 or later, Node 22 or later, and Docker.
 ```sh
 docker compose up -d
 make web build
-./bin/bank &                          # the fake bank
+./bin/bank -file bin/bank.jsonl &     # the fake bank, which remembers what it did
 ./bin/app create-shop "Ada's Shop"    # prints an API key
 ./bin/app                             # the app, on port 8080
 ```
@@ -49,10 +49,24 @@ A declined card can be replaced, but an order can't be paid twice, even from two
 tabs at once. The database enforces it. A checkout lasts 24 hours.
 
 Shop owners can do this without any code. Open `localhost:8080/dashboard` and sign
-in with the API key to see payments, follow each one, and make payment links.
+in with the API key to see payments, follow each one, refund it, and make payment
+links.
 
-To hear about payments, give us an address on your shop's server. Start the app
-with `ALLOW_LOCAL_URLS=yes` to use one on your own computer:
+To give money back, refund some or all of a payment. The shop pays back the full
+amount and we keep our fee:
+
+```sh
+curl localhost:8080/v1/payments/PAYMENT_ID/refunds \
+  -H "Authorization: Bearer YOUR_KEY" -H "Idempotency-Key: refund-1" \
+  -d '{"amount": 300000}'
+```
+
+Refunds can never add up to more than the payment, even when many arrive at once.
+There's a button for this on the dashboard too. The customer sees the refund on the
+page where they paid.
+
+To hear about payments and refunds, give us an address on your shop's server. Start
+the app with `ALLOW_LOCAL_URLS=yes` to use one on your own computer:
 
 ```sh
 curl -X PUT localhost:8080/v1/webhook -H "Authorization: Bearer YOUR_KEY" \
@@ -77,14 +91,15 @@ made with `create-shop` stay forever.
 Strangers use these, so they have limits:
 
 - 200 test shops at a time, and 5 a day from one network
-- 200 payments and 200 links for each shop
+- 200 payments, 200 links and 200 refunds for each shop
 - no names of well known companies, as far as we can recognise them
 - a payment page that says the shop is made up, and has no box for a card number
 - three tries for each notification, not ten
 
 Deleting a shop removes its name, key, links and notifications. Its successful
-payments stay in the books as amounts without a name, because the books can only
-be added to. A payment that the bank hasn't answered yet delays the deletion.
+payments and refunds stay in the books as amounts without a name, because the books
+can only be added to. A payment or refund that the bank hasn't answered yet delays the
+deletion.
 
 If someone misuses a shop, close it with any of its payment links:
 `./bin/app close-shop https://pay.example.com/pay/co_...`
@@ -96,9 +111,9 @@ make test    # needs the database from docker compose
 make crash   # needs PostgreSQL installed, because it starts and crashes its own
 ```
 
-`make crash` sends 5,000 orders while killing the app servers and the database,
-then compares the bank's records with our books and checks that the shop heard
-about every payment.
+`make crash` sends 5,000 orders and refunds some of them, while killing the app
+servers and the database. Then it compares the bank's records with our books and
+checks that the shop heard about every payment and refund.
 
 To watch it happen, start the app with `CRASH_PAGE=yes`. It needs PostgreSQL
 installed too. Both pages use separate copies of the platform, and what dies there
@@ -149,6 +164,7 @@ credentials.
 | `cmd/crashtest` | Breaks everything, then checks the books |
 | `internal/crashlab` | A complete copy of the platform that we can break |
 | `internal/payments` | Takes a payment from pending to succeeded. **Start reading here** |
+| `internal/refunds` | Gives back some or all of a payment |
 | `internal/ledger` | The books, and the only code that records money |
 | `internal/jobs` | The to-do list |
 | `internal/checkout` | One order on our payment page |

@@ -26,6 +26,12 @@ type ChargeRequest struct {
 	Card   string `json:"card"`   // the name of a test card
 }
 
+// RefundRequest asks the bank to give back money from an earlier charge.
+type RefundRequest struct {
+	Charge string `json:"charge"` // the key that the charge was made with
+	Amount int64  `json:"amount"` // in kobo
+}
+
 // Bank can charge a card.
 //
 // An error means we don't know what happened: the money may have moved. The
@@ -47,33 +53,56 @@ func NewClient(url string, timeout time.Duration) *Client {
 
 // Charge implements Bank.
 func (c *Client) Charge(ctx context.Context, key string, req ChargeRequest) (Result, error) {
-	body, err := json.Marshal(req)
-	if err != nil {
+	var answer struct {
+		Result Result `json:"result"`
+	}
+	if err := c.post(ctx, "/charges", key, req, &answer); err != nil {
 		return "", err
 	}
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+"/charges", bytes.NewReader(body))
+	if answer.Result != Approved && answer.Result != Declined {
+		return "", fmt.Errorf("bank gave an answer we don't know: %q", answer.Result)
+	}
+	return answer.Result, nil
+}
+
+// Refund gives money back to the card that was charged. Like Charge, an error
+// means we don't know what happened, so ask again with the same key.
+func (c *Client) Refund(ctx context.Context, key string, req RefundRequest) error {
+	var answer struct {
+		Result Result `json:"result"`
+	}
+	if err := c.post(ctx, "/refunds", key, req, &answer); err != nil {
+		return err
+	}
+	if answer.Result != Approved {
+		return fmt.Errorf("bank gave an answer we don't know: %q", answer.Result)
+	}
+	return nil
+}
+
+// post sends one request and reads the reply into answer.
+func (c *Client) post(ctx context.Context, path, key string, req, answer any) error {
+	body, err := json.Marshal(req)
 	if err != nil {
-		return "", err
+		return err
+	}
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+path, bytes.NewReader(body))
+	if err != nil {
+		return err
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Idempotency-Key", key)
 
 	resp, err := c.http.Do(r)
 	if err != nil {
-		return "", fmt.Errorf("bank did not answer: %w", err)
+		return fmt.Errorf("bank did not answer: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("bank answered with status %d", resp.StatusCode)
+		return fmt.Errorf("bank answered with status %d", resp.StatusCode)
 	}
-	var answer struct {
-		Result Result `json:"result"`
+	if err := json.NewDecoder(resp.Body).Decode(answer); err != nil {
+		return fmt.Errorf("read bank answer: %w", err)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil {
-		return "", fmt.Errorf("read bank answer: %w", err)
-	}
-	if answer.Result != Approved && answer.Result != Declined {
-		return "", fmt.Errorf("bank gave an answer we don't know: %q", answer.Result)
-	}
-	return answer.Result, nil
+	return nil
 }

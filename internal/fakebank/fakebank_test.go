@@ -26,3 +26,25 @@ func TestBankRemembersKeysAfterRestart(t *testing.T) {
 		}
 	}
 }
+
+func TestRefundsNeverGiveBackMoreThanWasCharged(t *testing.T) {
+	s, err := New(Options{File: filepath.Join(t.TempDir(), "bank.jsonl")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.record("pay-1", bank.ChargeRequest{Amount: 1000, Card: "test_ok"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		key    string
+		amount int64
+		ok     bool
+	}{{"ref-1", 600, true}, {"ref-1", 600, true}, {"ref-1", 500, false}, {"ref-2", 500, false}, {"ref-3", 400, true}} {
+		if _, err := s.recordRefund(step.key, bank.RefundRequest{Charge: "pay-1", Amount: step.amount}); (err == nil) != step.ok {
+			t.Errorf("%s for %d: err = %v, want ok = %v", step.key, step.amount, err, step.ok)
+		}
+	}
+	if n := len(s.Report().Refunds); n != 2 {
+		t.Errorf("%d refunds, want 2", n)
+	}
+}

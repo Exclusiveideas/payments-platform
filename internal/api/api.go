@@ -18,6 +18,7 @@ import (
 	"payments-platform/internal/merchants"
 	"payments-platform/internal/notify"
 	"payments-platform/internal/payments"
+	"payments-platform/internal/refunds"
 	"payments-platform/internal/testshops"
 )
 
@@ -61,6 +62,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/session", s.signIn)
 	mux.HandleFunc("DELETE /v1/session", s.signOut)
 	mux.HandleFunc("GET /v1/payments/{id}", s.withShop(s.getPayment))
+	mux.HandleFunc("POST /v1/payments/{id}/refunds", s.withShop(s.createRefund))
+	mux.HandleFunc("GET /v1/refunds/{id}", s.withShop(s.getRefund))
 	mux.HandleFunc("GET /v1/balance", s.withShop(s.getBalance))
 	mux.HandleFunc("PUT /v1/webhook", s.withShop(s.setWebhook))
 	mux.HandleFunc("POST /v1/checkouts", s.withShop(s.createCheckout))
@@ -244,6 +247,13 @@ var userErrors = map[error]int{
 	payments.ErrCard:      http.StatusUnprocessableEntity,
 	payments.ErrKeyReused: http.StatusUnprocessableEntity,
 	notify.ErrURL:         http.StatusUnprocessableEntity,
+
+	refunds.ErrNotFound:  http.StatusNotFound,
+	refunds.ErrKey:       http.StatusBadRequest,
+	refunds.ErrAmount:    http.StatusUnprocessableEntity,
+	refunds.ErrKeyReused: http.StatusUnprocessableEntity,
+	refunds.ErrTooMuch:   http.StatusUnprocessableEntity,
+	refunds.ErrNotPaid:   http.StatusConflict, // it may still succeed
 
 	crashlab.ErrNotNow:      http.StatusConflict,
 	crashlab.ErrAlreadyDown: http.StatusConflict,

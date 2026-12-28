@@ -296,6 +296,10 @@ td.number {
   background: var(--red-bg);
   color: var(--red);
 }
+.tag.refunded {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
 .tag.unknown {
   outline: 1px dashed var(--line);
 }

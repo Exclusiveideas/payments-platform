@@ -93,6 +93,24 @@ func TestAPI(t *testing.T) {
 	code, _ = call("POST", "/v1/checkouts", ada, "order-3", `{"amount": 1000000, "description": "x", "return_url": "javascript:alert(1)"}`)
 	want("script as return address", code, http.StatusUnprocessableEntity)
 
+	code, _ = call("POST", path+"/refunds", ada, "refund-1", `{"amount": 500000}`)
+	want("refund a payment that isn't finished", code, http.StatusConflict)
+	if _, err := pool.Exec(t.Context(), `update payments set status = 'succeeded' where id = $1`, first["id"]); err != nil {
+		t.Fatal(err)
+	}
+	code, refund := call("POST", path+"/refunds", ada, "refund-1", `{"amount": 500000}`)
+	want("refund", code, http.StatusCreated)
+	code, _ = call("POST", path+"/refunds", ada, "refund-1", `{"amount": 500000}`)
+	want("same refund again", code, http.StatusOK)
+	code, _ = call("POST", path+"/refunds", ada, "refund-2", `{"amount": 500001}`)
+	want("refund too much", code, http.StatusUnprocessableEntity)
+	code, _ = call("POST", path+"/refunds", other, "refund-1", `{"amount": 500000}`)
+	want("refund another shop's payment", code, http.StatusNotFound)
+	code, _ = call("GET", "/v1/refunds/"+refund["id"].(string), ada, "", "")
+	want("read own refund", code, http.StatusOK)
+	code, _ = call("GET", "/v1/refunds/"+refund["id"].(string), other, "", "")
+	want("read another shop's refund", code, http.StatusNotFound)
+
 	// A refused card number must not come back in the reply.
 	code, out := call("POST", "/v1/payments", ada, "y", `{"amount": 1000000, "card_number": "4111111111111111"}`)
 	want("real-looking card", code, http.StatusUnprocessableEntity)

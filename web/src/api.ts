@@ -47,6 +47,9 @@ export type Checkout = {
   state: State
   /** A visitor made up this shop */
   test_shop: boolean
+  refunded: Kobo
+  /** On its way back: the bank hasn't confirmed it yet */
+  refunding: Kobo
 }
 
 export const getCheckout = (id: string) => call<Checkout>(`/public/checkouts/${id}`)
@@ -80,6 +83,9 @@ export type Payment = {
   card: string
   description: string
   created_at: string
+  refunded: Kobo
+  /** On its way back: the bank hasn't confirmed it yet */
+  refunding: Kobo
 }
 
 export type Detail = Payment & {
@@ -93,6 +99,7 @@ export type Detail = Payment & {
     tries: number
     next_try_at: string | null
   }[]
+  refunds: { id: string; amount: Kobo; status: Status; updated_at: string }[]
 }
 
 export const signIn = (apiKey: string) => call<void>('/v1/session', { method: 'POST', body: { api_key: apiKey } })
@@ -101,6 +108,10 @@ export const getSummary = () => call<Summary>('/v1/summary')
 export const getDetail = (id: string) => call<Detail>(`/v1/payments/${id}/detail`)
 export const listPayments = (status: Status | '', before = '') =>
   call<{ payments: Payment[]; more: boolean }>(`/v1/payments?${new URLSearchParams({ status, before })}`)
+
+/** Send the same key again after a lost reply, and the money goes back only once. */
+export const createRefund = (payment: string, amount: Kobo, key: string) =>
+  call<{ id: string }>(`/v1/payments/${payment}/refunds`, { method: 'POST', body: { amount }, key })
 
 export type NewLink = { amount: Kobo; description: string; return_url: string }
 

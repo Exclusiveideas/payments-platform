@@ -50,6 +50,8 @@ type checkoutJSON struct {
 	ReturnURL   string         `json:"return_url"`
 	State       checkout.State `json:"state"`
 	TestShop    bool           `json:"test_shop"`
+	Refunded    ledger.Kobo    `json:"refunded"`
+	Refunding   ledger.Kobo    `json:"refunding"` // the bank hasn't confirmed it yet
 }
 
 func (s *Server) getCheckout(w http.ResponseWriter, r *http.Request) {
@@ -73,5 +75,7 @@ func (s *Server) sendCheckout(w http.ResponseWriter, r *http.Request, c checkout
 		s.fail(w, r, err)
 		return
 	}
-	s.send(w, http.StatusOK, checkoutJSON{c.Shop, c.Amount, c.Description, c.ReturnURL, c.State, c.TestShop})
+	s.send(w, http.StatusOK, checkoutJSON{
+		c.Shop, c.Amount, c.Description, c.ReturnURL, c.State, c.TestShop, c.Refunded, c.Refunding,
+	})
 }

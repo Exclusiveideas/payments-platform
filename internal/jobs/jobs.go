@@ -17,6 +17,7 @@ import (
 const (
 	ChargePayment = "charge_payment" // ask the bank to charge a payment
 	NotifyShop    = "notify_shop"    // tell a shop's server what happened
+	SendRefund    = "send_refund"    // ask the bank to give money back
 )
 
 // Job is one thing to do.
@@ -24,6 +25,7 @@ type Job struct {
 	ID        int64
 	Kind      string
 	PaymentID string
+	RefundID  string // empty unless the job is about a refund
 	// Attempt counts how many times the job has been taken. It also proves who
 	// holds the job: once another server takes it, the number moves on.
 	Attempt int
@@ -32,6 +34,12 @@ type Job struct {
 // Add puts a job on the list, as part of the caller's transaction.
 func Add(ctx context.Context, tx pgx.Tx, kind, paymentID string) error {
 	_, err := tx.Exec(ctx, `insert into jobs (kind, payment_id) values ($1, $2)`, kind, paymentID)
+	return err
+}
+
+// AddForRefund is Add, for a job about one of the payment's refunds.
+func AddForRefund(ctx context.Context, tx pgx.Tx, kind, paymentID, refundID string) error {
+	_, err := tx.Exec(ctx, `insert into jobs (kind, payment_id, refund_id) values ($1, $2, $3)`, kind, paymentID, refundID)
 	return err
 }
 
@@ -46,8 +54,8 @@ func Take(ctx context.Context, pool *pgxpool.Pool, kind string, borrowFor time.D
 			select id from jobs where kind = $2 and run_at <= now()
 			order by run_at for update skip locked limit 1
 		)
-		returning id, kind, payment_id, attempts`, borrowFor, kind).
-		Scan(&job.ID, &job.Kind, &job.PaymentID, &job.Attempt)
+		returning id, kind, payment_id, coalesce(refund_id, ''), attempts`, borrowFor, kind).
+		Scan(&job.ID, &job.Kind, &job.PaymentID, &job.RefundID, &job.Attempt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, false, nil
 	}

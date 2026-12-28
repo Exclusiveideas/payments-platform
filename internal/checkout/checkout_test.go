@@ -156,3 +156,32 @@ func TestRefusals(t *testing.T) {
 	_, err = Pay(ctx, pool, c.ID, okCard)
 	want("expired", err, ErrExpired)
 }
+
+func TestRefundsShowOnTheirOwnCheckout(t *testing.T) {
+	pool, n, c := open(t)
+	ctx := context.Background()
+	n.IdempotencyKey = "order-2"
+	other, _, err := Create(ctx, pool, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{c.ID, other.ID} {
+		if _, err := Pay(ctx, pool, id, okCard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settle(t, pool, payments.Succeeded)
+	if _, err := pool.Exec(ctx, `
+		insert into refunds (payment_id, idempotency_key, amount, status)
+		select p.id, r.status, r.amount, r.status from payments p,
+			(values ('succeeded', 300000), ('pending', 20000), ('unknown', 1000)) r (status, amount)
+		where p.checkout_id = $1`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = Get(ctx, pool, c.ID); err != nil || c.State != Paid || c.Refunded != 300_000 || c.Refunding != 21_000 {
+		t.Errorf("refunded checkout: %+v, %v", c, err)
+	}
+	if other, err = Get(ctx, pool, other.ID); err != nil || other.Refunded != 0 || other.Refunding != 0 {
+		t.Errorf("the other checkout: %+v, %v", other, err)
+	}
+}

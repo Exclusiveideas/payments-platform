@@ -83,6 +83,7 @@ func TestLookAround(t *testing.T) {
 		{on, "POST", "/v1/payments", pay, "", http.StatusForbidden},
 		{on, "POST", "/v1/checkouts", link, "", http.StatusForbidden},
 		{on, "PUT", "/v1/webhook", `{"url": "https://evil.example"}`, "", http.StatusForbidden},
+		{on, "POST", "/v1/payments/pay_x/refunds", `{"amount": 100}`, "", http.StatusForbidden},
 		{on, "DELETE", "/v1/shop", "", "", http.StatusForbidden},
 		{on, "POST", "/v1/payments", pay, ownKey, http.StatusCreated}, // a key always wins
 		{on, "DELETE", "/v1/shop", "", ownKey, http.StatusForbidden},  // not a test shop
