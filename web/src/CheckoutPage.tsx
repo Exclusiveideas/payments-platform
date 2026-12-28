@@ -52,15 +52,13 @@ export default function CheckoutPage({ id }: { id: string }) {
 
   if (missing)
     return (
-      <Message title="We can't find this checkout">
+      <Message title="I can't find this checkout">
         Check the link, or ask the shop to send you a new one. Test shops and their links are deleted after a few days.
       </Message>
     )
   if (!checkout)
     return (
-      <Message title={offline ? "Can't connect" : 'Loading'}>
-        {offline && 'Check your internet. We keep trying.'}
-      </Message>
+      <Message title={offline ? "Can't connect" : 'Loading'}>{offline && 'Check your internet. Still trying.'}</Message>
     )
 
   return (
@@ -94,7 +92,7 @@ export default function CheckoutPage({ id }: { id: string }) {
         <div className="panel">
           {offline ? (
             <Status busy title="Connection lost">
-              We're checking what happened to your payment. Don't worry: you can't be charged twice for this order.
+              I'm checking what happened to your payment. Don't worry: you can't be charged twice for this order.
             </Status>
           ) : (
             <Panel id={id} checkout={checkout} onChange={setCheckout} onLost={() => setOffline(true)} />
@@ -126,7 +124,7 @@ function Panel({ id, checkout, onChange, onLost }: PanelProps) {
     case 'checking':
       return (
         <Status busy title="Still checking with the bank">
-          The bank is slow to answer, so we're asking again. You won't be charged twice. You can close this page: we'll
+          The bank is slow to answer, so I'm asking again. You won't be charged twice. You can close this page: I'll
           finish the payment and tell {checkout.shop}.
         </Status>
       )

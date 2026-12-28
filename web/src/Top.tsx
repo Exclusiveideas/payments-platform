@@ -12,7 +12,7 @@ export default function Top({ site }: { site?: Site }) {
     try {
       location.assign((await openDemo()).url)
     } catch (error) {
-      setProblem(error instanceof Refused ? sentence(error.message) : "We couldn't reach the server. Try again.")
+      setProblem(error instanceof Refused ? sentence(error.message) : "I couldn't reach the server. Try again.")
     }
   }
 

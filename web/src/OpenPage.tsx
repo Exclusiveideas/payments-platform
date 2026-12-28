@@ -36,7 +36,7 @@ export default function OpenPage() {
       rememberShop({ name: opened.name, until: opened.expires_at })
       setShop(opened)
     } catch (error) {
-      setProblem(error instanceof Refused ? sentence(error.message) : "We couldn't reach the server. Try again.")
+      setProblem(error instanceof Refused ? sentence(error.message) : "I couldn't reach the server. Try again.")
     }
     setSending(false)
   }
@@ -55,9 +55,9 @@ export default function OpenPage() {
           </h1>
           <p>
             {shop
-              ? 'This is your shop’s key. It lets you back in from another browser, and lets your code take payments. We only show it once, so copy it now.'
+              ? 'This is your shop’s key. It lets you back in from another browser, and lets your code take payments. I only show it once, so copy it now.'
               : back
-                ? `${back.name} is yours until ${moment(back.until)}. Then we delete it.`
+                ? `${back.name} is yours until ${moment(back.until)}. Then I delete it.`
                 : 'Give it a name. You get a real dashboard and payment links you can send to a friend, and you see their money arrive. It’s all test money.'}
           </p>
         </div>
@@ -109,7 +109,7 @@ export default function OpenPage() {
                 {sending ? 'Opening' : 'Open the shop'}
               </button>
               <p className="small" id="rules">
-                No email or password. We delete the shop after {days} days. Make the name up: real companies’ names are
+                No email or password. I delete the shop after {days} days. Make the name up: real companies’ names are
                 refused.
               </p>
             </form>

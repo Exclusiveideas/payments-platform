@@ -46,7 +46,7 @@ export default function HowPage() {
           <Arrow from={2} to={4} label="Charge it. The key is the payment’s id" />
           <Arrow from={4} to={2} label="Approved" />
           <Cut title="Dies after the bank took the money" worst>
-            The customer has paid and our books don’t know. Another server takes the job and asks again with the same
+            The customer has paid and my books don’t know. Another server takes the job and asks again with the same
             key. The bank has seen that key, so it repeats its first answer and moves no money.
           </Cut>
           <Together>
@@ -56,10 +56,10 @@ export default function HowPage() {
             <Arrow from={2} to={3} label="Remove the first job" />
           </Together>
           <Cut title="Dies before telling the shop">
-            Telling the shop is a job too, so another server does it. If the shop doesn’t answer, we try nine more times
-            over about three days.
+            Telling the shop is a job too, so another server does it. If the shop doesn’t answer, the server tries nine
+            more times over about three days.
           </Cut>
-          <Arrow from={2} to={1} label="Order 17 is paid, signed by us" />
+          <Arrow from={2} to={1} label="Order 17 is paid, signed by me" />
         </section>
 
         <section>
@@ -81,7 +81,7 @@ export default function HowPage() {
 	result, err := w.Bank.Charge(ctx, p.ID, bank.ChargeRequest{Amount: int64(p.Amount), Card: p.Card})
 	if err != nil {
 		return w.saveUnknown(ctx, job, err) `}
-              <i>{'// not "failed": we don’t know, so we ask again'}</i>
+              <i>{'// not "failed": nobody knows yet, so ask again'}</i>
               {`
 	}
 	`}
@@ -201,11 +201,11 @@ select sum(amount) from refunds where payment_id = $1`}
               </dd>
             </div>
             <div>
-              <dt>A slow bank means “we don’t know”, never “it failed”.</dt>
+              <dt>A slow bank means “I don’t know”, never “it failed”.</dt>
               <dd>Nobody is told to pay again by mistake. The cost: a few customers wait longer for an answer.</dd>
             </div>
             <div>
-              <dt>The shop pays for a refund, and we keep our fee.</dt>
+              <dt>The shop pays for a refund, and I keep my fee.</dt>
               <dd>
                 The customer gets back every kobo. The cost: a shop that refunds everything ends up a little below zero.
               </dd>
@@ -214,7 +214,7 @@ select sum(amount) from refunds where payment_id = $1`}
               <dt>A deleted shop loses its name, not its place in the books.</dt>
               <dd>
                 Test shops disappear after a few days, with their keys and links. The amounts stay, because books that
-                can be erased prove nothing. The cost: a few nameless rows that we keep forever.
+                can be erased prove nothing. The cost: a few nameless rows that I keep forever.
               </dd>
             </div>
             <div>

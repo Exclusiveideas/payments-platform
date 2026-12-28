@@ -74,7 +74,7 @@ export default function HomePage() {
   useEffect(() => {
     getSite()
       .then(setSite)
-      .catch(() => setProblem("We couldn't reach the server. Refresh the page to try again."))
+      .catch(() => setProblem("I couldn't reach the server. Refresh the page to try again."))
   }, [])
 
   // Follow the payment until it's in the books.
@@ -91,7 +91,7 @@ export default function HomePage() {
       } catch (error) {
         if (!current) return
         if (error instanceof Refused) stop(sentence(error.message))
-        else setProblem('Connection lost. We keep trying.')
+        else setProblem('Connection lost. Still trying.')
       }
     }, 200)
     return () => {
@@ -189,7 +189,7 @@ export default function HomePage() {
     try {
       setId((await openPlug()).id)
     } catch (error) {
-      stop(error instanceof Refused ? sentence(error.message) : "We couldn't reach the server. Try again.")
+      stop(error instanceof Refused ? sentence(error.message) : "I couldn't reach the server. Try again.")
     }
   }
 
@@ -201,7 +201,7 @@ export default function HomePage() {
       setPlug(await pullPlug(id))
     } catch (error) {
       pulling.current = false // a server that's still starting can't be killed yet
-      if (!(error instanceof Refused)) setProblem("We couldn't reach the server. Try again.")
+      if (!(error instanceof Refused)) setProblem("I couldn't reach the server. Try again.")
     }
   }
 

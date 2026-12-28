@@ -60,7 +60,7 @@ export default function MarketPage() {
     try {
       setState(await action())
     } catch (error) {
-      setProblem(error instanceof Refused ? sentence(error.message) : "We couldn't reach the site. Try again.")
+      setProblem(error instanceof Refused ? sentence(error.message) : "I couldn't reach the site. Try again.")
     }
   }
 
@@ -163,7 +163,7 @@ export default function MarketPage() {
 
       <section ref={bar} className="bar">
         <p className="news" role="status">
-          {problem || (offline && 'Connection lost. We keep trying.') || news || resting(state)}
+          {problem || (offline && 'Connection lost. Still trying.') || news || resting(state)}
         </p>
         <dl>
           <div>
@@ -238,7 +238,7 @@ function Result({ state }: { state: CrashState }) {
           ? `Visitors crashed ${cuts.join(' and ')}. `
           : 'Nothing was switched off. Open the market again and cut some power. '}
         {state.passed &&
-          `The servers asked the bank again ${times(state.repeats)}, and no extra money moved. Our books match the bank to the kobo.`}
+          `The servers asked the bank again ${times(state.repeats)}, and no extra money moved. My books match the bank to the kobo.`}
       </p>
       <a href="/how">See how it works</a>
       <details open={!state.passed}>
