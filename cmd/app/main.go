@@ -119,10 +119,11 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 		plugs = crashlab.NewPlugs(self, log)
 		defer plugs.Close()
 	}
+	publicURL := strings.TrimRight(env("PUBLIC_URL", "http://localhost:8080"), "/")
 	srv := &http.Server{
 		Addr: env("ADDR", "127.0.0.1:8080"),
-		Handler: (&api.Server{Pool: pool, Log: log, Pages: web.Handler(), AllowLocalURLs: allowLocal, Crash: crash, Plugs: plugs, DemoShop: demoShop,
-			PublicURL: strings.TrimRight(env("PUBLIC_URL", "http://localhost:8080"), "/")}).Handler(),
+		Handler: (&api.Server{Pool: pool, Log: log, Pages: web.Handler(publicURL), PublicURL: publicURL,
+			AllowLocalURLs: allowLocal, Crash: crash, Plugs: plugs, DemoShop: demoShop}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

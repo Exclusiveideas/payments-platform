@@ -1,0 +1,56 @@
+.top {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 24px;
+  padding-top: 8px;
+}
+.top nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+}
+.top a,
+.top nav button {
+  display: inline-grid;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  font-size: 16px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.top a:hover,
+.top button:hover,
+.top [aria-current] {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+.top [role='alert'] {
+  flex-basis: 100%;
+  font-weight: 700;
+}
+@media (max-width: 620px) {
+  .top nav {
+    justify-content: space-between;
+    width: 100%;
+    gap: 0;
+  }
+  .top nav [aria-current] {
+    display: none; /* the four other links fill the row */
+  }
+  .top a,
+  .top nav button {
+    font-size: 14px;
+  }
+  .top > a {
+    min-height: 36px;
+  }
+}

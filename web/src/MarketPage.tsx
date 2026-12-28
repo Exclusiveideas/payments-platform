@@ -1,4 +1,3 @@
-import '@fontsource-variable/archivo'
 import { useEffect, useRef, useState } from 'react'
 import { crash, getCrash, Refused, startCrashRun, type CrashState, type Target } from './api'
 import { createMarket, type Place } from './market'
@@ -154,7 +153,7 @@ export default function MarketPage() {
               disabled={!canBreak(i)}
               onClick={() => press.current?.(id)}
             >
-              {name} {down ? <i>is dark</i> : canBreak(i) && <i>Cut the power</i>}
+              {name} {down ? <i>No power</i> : canBreak(i) && <i>Cut the power</i>}
             </button>
           )
         })}
@@ -241,6 +240,7 @@ function Result({ state }: { state: CrashState }) {
         {state.passed &&
           `The servers asked the bank again ${times(state.repeats)}, and it took no extra money. Our books match the bank to the kobo.`}
       </p>
+      <a href="/how">See how it works</a>
       <details open={!state.passed}>
         <summary>See all {state.checks.length} checks</summary>
         <table>

@@ -105,8 +105,9 @@ docker compose exec app app create-shop "Ada's Shoes"    # prints an API key
 ```
 
 Add `DEMO_API_KEY=` and that key to `deploy/.env`, then run `docker compose up -d`
-again. The home page now links to a checkout from that shop, and you can watch
-their payments at `/dashboard` with the same key.
+again. Visitors can now buy from that shop and look around its dashboard. They can
+see its payments but not change anything. To make payment links, sign in there with
+the key.
 
 To update, merge your change into `main`. CI runs the tests, then a deploy job
 streams the new code to the server over SSH and rebuilds the containers. The

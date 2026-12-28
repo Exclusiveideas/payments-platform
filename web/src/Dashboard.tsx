@@ -2,8 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   createLink,
   getDetail,
+  getSite,
   getSummary,
   listPayments,
+  lookAround,
+  openDemo,
   Refused,
   signIn,
   signOut,
@@ -25,6 +28,9 @@ const statusNames: Record<Status, string> = {
 
 const cardNames: Record<string, string> = { test_ok: 'Test card 4242', test_declined: 'Test card 0002' }
 
+/** Links for visitors end in ?look. They open the demo shop without a key. */
+const wantsToLook = () => new URLSearchParams(location.search).has('look')
+
 const isSignedOut = (error: unknown) => error instanceof Refused && error.status === 401
 
 export default function Dashboard() {
@@ -36,6 +42,7 @@ export default function Dashboard() {
   const [more, setMore] = useState<boolean>()
   const [selected, setSelected] = useState<string>()
   const [linking, setLinking] = useState(false)
+  const [problem, setProblem] = useState('')
 
   // Fetch the newest payments now, then every 3 seconds while someone is looking.
   useEffect(() => {
@@ -87,11 +94,21 @@ export default function Dashboard() {
   async function leave() {
     try {
       await signOut()
+      history.replaceState(null, '', '/dashboard')
       setSummary(undefined)
       setPayments(undefined)
       setSignedOut(true)
     } catch {
       setOffline(true) // still signed in, so don't pretend otherwise
+    }
+  }
+
+  async function buy() {
+    setProblem('')
+    try {
+      location.assign((await openDemo()).url)
+    } catch (error) {
+      setProblem(error instanceof Refused ? sentence(error.message) : "We couldn't reach the server. Try again.")
     }
   }
 
@@ -104,10 +121,29 @@ export default function Dashboard() {
         <div className="bar">
           <strong>{summary.shop}</strong>
           <span className="mode">Test mode</span>
-          <button className="plain" onClick={leave}>
-            Sign out
-          </button>
+          <nav aria-label="This project">
+            {summary.read_only && (
+              <>
+                <a href="/">Pull the plug</a>
+                <a href="/how">How it works</a>
+              </>
+            )}
+            <button className="plain" onClick={leave}>
+              {summary.read_only ? 'Use an API key' : 'Sign out'}
+            </button>
+          </nav>
         </div>
+        {summary.read_only && (
+          <div className="look">
+            <p>
+              You’re the owner of a small shoe shop for a moment. This is where your money shows up. Buy a pair of
+              sandals with a test card, and watch it arrive below.
+            </p>
+            <button className="button" onClick={buy}>
+              Buy the sandals
+            </button>
+          </div>
+        )}
         <div className="totals">
           <div className="balance">
             <span>Your balance</span>
@@ -139,6 +175,7 @@ export default function Dashboard() {
         </p>
       )}
       <main>
+        <div role="alert">{problem && <p className="problem">{problem}</p>}</div>
         <div className="tools">
           <h2>Payments</h2>
           <div className="filters" role="group" aria-label="Show">
@@ -148,11 +185,20 @@ export default function Dashboard() {
               </button>
             ))}
           </div>
-          <button className="button" onClick={() => setLinking(true)}>
-            New payment link
-          </button>
+          {!summary.read_only && (
+            <button className="button" onClick={() => setLinking(true)}>
+              New payment link
+            </button>
+          )}
         </div>
-        {payments && <PaymentTable payments={payments} filtered={filter !== ''} onSelect={setSelected} />}
+        {payments && (
+          <PaymentTable
+            payments={payments}
+            filtered={filter !== ''}
+            visitor={summary.read_only}
+            onSelect={setSelected}
+          />
+        )}
         {more && (
           <button className="more" onClick={showMore}>
             Show older payments
@@ -174,15 +220,17 @@ function merge(newest: Payment[], old: Payment[] = []): Payment[] {
   return last < 0 ? newest : [...newest, ...old.slice(last + 1)]
 }
 
-type TableProps = { payments: Payment[]; filtered: boolean; onSelect: (id: string) => void }
+type TableProps = { payments: Payment[]; filtered: boolean; visitor: boolean; onSelect: (id: string) => void }
 
-function PaymentTable({ payments, filtered, onSelect }: TableProps) {
+function PaymentTable({ payments, filtered, visitor, onSelect }: TableProps) {
   if (payments.length === 0)
     return (
       <p className="empty">
         {filtered
           ? 'No payments with this status.'
-          : 'No payments yet. Make a payment link and pay it with a test card.'}
+          : visitor
+            ? 'No payments yet. Yours can be the first.'
+            : 'No payments yet. Make a payment link and pay it with a test card.'}
       </p>
     )
   return (
@@ -395,6 +443,29 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
 function SignIn({ onDone }: { onDone: () => void }) {
   const [problem, setProblem] = useState('')
   const [sending, setSending] = useState(false)
+  const [demo, setDemo] = useState(false)
+
+  useEffect(() => {
+    let current = true
+    getSite()
+      .then((site) => {
+        if (!current) return
+        setDemo(site.demo)
+        if (site.demo && wantsToLook()) look()
+      })
+      .catch(() => {}) // people with a key can still sign in
+    return () => void (current = false)
+  }, [])
+
+  async function look() {
+    setProblem('')
+    try {
+      await lookAround()
+      onDone()
+    } catch {
+      setProblem("We couldn't open the demo shop. Try again.")
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -412,12 +483,24 @@ function SignIn({ onDone }: { onDone: () => void }) {
 
   return (
     <main className="signin">
-      <form onSubmit={submit}>
-        <h1>Sign in to your shop</h1>
+      <div>
+        <a href="/">Back to the home page</a>
+        <h1>See what the shop sees</h1>
         <div role="alert">{problem && <p className="problem">{problem}</p>}</div>
+        {demo && (
+          <>
+            <p>Look around a demo shop. You don’t need an account.</p>
+            <button className="button" onClick={look}>
+              Look around
+            </button>
+          </>
+        )}
+      </div>
+      <form onSubmit={submit}>
+        <h2>Have a shop here?</h2>
         <label htmlFor="api_key">API key</label>
         <input id="api_key" name="api_key" type="password" autoComplete="off" placeholder="sk_test_" required />
-        <button className="button" disabled={sending}>
+        <button className="button alt" disabled={sending}>
           {sending ? 'Signing in' : 'Sign in'}
         </button>
       </form>

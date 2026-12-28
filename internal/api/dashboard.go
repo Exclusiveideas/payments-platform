@@ -54,7 +54,10 @@ func (s *Server) getSummary(w http.ResponseWriter, r *http.Request, merchantID i
 		s.fail(w, r, err)
 		return
 	}
-	s.send(w, http.StatusOK, summary)
+	s.send(w, http.StatusOK, struct {
+		dashboard.Summary
+		ReadOnly bool `json:"read_only"`
+	}{summary, s.isVisitor(r)})
 }
 
 func (s *Server) listPayments(w http.ResponseWriter, r *http.Request, merchantID int64) {

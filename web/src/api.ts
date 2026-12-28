@@ -58,6 +58,8 @@ export type Summary = {
   succeeded: number
   declined: number
   open: number
+  /** A visitor to the demo shop, who can't change anything */
+  read_only: boolean
 }
 
 export type Payment = {
@@ -83,6 +85,8 @@ export type Detail = Payment & {
 }
 
 export const signIn = (apiKey: string) => call<void>('/v1/session', { method: 'POST', body: { api_key: apiKey } })
+/** Opens the demo shop's dashboard, for looking only. */
+export const lookAround = () => call<void>('/public/demo/dashboard', { method: 'POST' })
 export const signOut = () => call<void>('/v1/session', { method: 'DELETE' })
 export const getSummary = () => call<Summary>('/v1/summary')
 export const getDetail = (id: string) => call<Detail>(`/v1/payments/${id}/detail`)

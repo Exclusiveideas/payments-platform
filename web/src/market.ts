@@ -181,7 +181,7 @@ export function createMarket({ canvas, onPress, onPlace }: Options) {
     }
   }
   const servers = lanes.map((z, i) =>
-    building(`server-${i + 1}` as Target, 0, z - 2.75, 4.3, (g) => {
+    building(`server-${i + 1}` as Target, 0, z - 2.75, 2.9, (g) => {
       add(g, box(3.6, 2.5, 3), '#118a8f', 0, 1.25, 0)
       add(g, box(3.9, 0.3, 3.3), '#fff4dc', 0, 2.6, 0)
       for (const x of [-1.1, 0, 1.1]) add(g, box(0.7, 0.9, 0.08), '#ffe98a', x, 1.6, 1.52)
@@ -191,7 +191,7 @@ export function createMarket({ canvas, onPress, onPlace }: Options) {
       add(g, new SphereGeometry(0.42, 12, 8, 0, 6.3, 0, 1.5), twoSided('#fff4dc'), -1.2, 4, -0.8).rotation.z = 0.8
     }),
   )
-  const books = building('database', 11.6, 6, 5.2, (g) => {
+  const books = building('database', 11.6, 6, 4.2, (g) => {
     add(g, box(4.4, 0.4, 5.6), '#fff4dc', 0, 0.2, 0)
     ;['#1f3fb8', '#c8201a', '#ffd23e', '#118a5a'].forEach((color, i) => {
       const turn = i % 2 ? -0.04 : 0.05
@@ -199,7 +199,7 @@ export function createMarket({ canvas, onPress, onPlace }: Options) {
       add(g, box(3.9 - i * 0.18, 0.5, 4.96 - i * 0.25), '#fff4dc', (i % 2) * 0.15 - 0.08, 0.8 + i * 0.86, 0, turn)
     })
   })
-  const bank = building(undefined, 11.6, -6, 6.2, (g) => {
+  const bank = building(undefined, 11.6, -6, 4.6, (g) => {
     add(g, box(5, 0.5, 6), '#fff4dc', 0, 0.25, 0)
     add(g, box(3.4, 3, 4.6), '#e8d3ab', 0.4, 2, 0)
     for (let i = 0; i < 5; i++) add(g, pole(0.24, 0.28, 3), '#fff4dc', -1.9, 2, -2.2 + i * 1.1)
