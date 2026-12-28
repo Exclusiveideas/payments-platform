@@ -108,7 +108,10 @@ Add `DEMO_API_KEY=` and that key to `deploy/.env`, then run `docker compose up -
 again. The home page now links to a checkout from that shop, and you can watch
 their payments at `/dashboard` with the same key.
 
-To update, run `git pull` and `docker compose up -d --build`.
+To update, merge your change into `main`. CI runs the tests, then a deploy job
+streams the new code to the server over SSH and rebuilds the containers. The
+server keeps its own `deploy/.env` across deploys and never holds Git
+credentials.
 
 ## Where things are
 
