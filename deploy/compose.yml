@@ -9,6 +9,7 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?}
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    networks: [default, apps]
 
   app:
     build: ..
@@ -60,3 +61,7 @@ volumes:
   caddy:
   bank:
   db:
+
+networks:
+  apps: # made by deploy-platform, which must be on the server first
+    external: true
