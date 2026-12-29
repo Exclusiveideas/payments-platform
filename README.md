@@ -142,6 +142,7 @@ that points to it.
 ```sh
 cd deploy
 printf 'DOMAIN=pay.example.com\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
+docker network create apps    # skip this if deploy-platform is already there
 docker compose up -d --build
 docker compose exec app app create-shop "Ada's Shoes"    # prints an API key
 ```
@@ -159,6 +160,10 @@ To update, merge your change into `main`. CI runs the tests, then a deploy job
 streams the new code to the server over SSH and rebuilds the containers. The
 server keeps its own `deploy/.env` across deploys and never holds Git
 credentials.
+
+Caddy also passes every other address on this server to
+[deploy-platform](https://github.com/Exclusiveideas/deploy-platform). Without it,
+those addresses don't open and payments work as usual.
 
 ## Where things are
 

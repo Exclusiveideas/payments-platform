@@ -1,5 +1,23 @@
+{
+	# Before Caddy gets a certificate for a new address, it asks the platform
+	# whether that address belongs to a project.
+	on_demand_tls {
+		ask http://platform:8080/internal/is-ours
+	}
+}
+
 {$DOMAIN} {
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy app:8080
+}
+
+# Every other address belongs to deploy-platform, on the same server.
+https:// {
+	tls {
+		on_demand
+	}
+	reverse_proxy platform:8080 {
+		flush_interval -1 # build logs should arrive line by line
+	}
 }
